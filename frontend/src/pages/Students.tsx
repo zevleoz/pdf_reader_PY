@@ -260,18 +260,21 @@ export default function Students() {
         title={uploadMode ? "选择要上传资料的学生" : "学生档案"}
         sub={data ? "共 " + data.total + " 名学生" : undefined}
         actions={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {boot.user.role !== "viewer" ? (
               <Button onClick={() => setAddOpen(true)}>＋ 添加学生</Button>
             ) : null}
-            {boot.policy.detail_level === "full" ? (
-              <Button variant="outline" asChild>
-                <a href="/api/export">导出 CSV</a>
-              </Button>
-            ) : null}
-            <Button variant="outline" asChild>
-              <a href="/students">旧版学生档案</a>
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" aria-label="更多档案操作"><Ellipsis /> 更多操作</Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {boot.policy.detail_level === "full" ? (
+                  <DropdownMenuItem asChild><a href="/api/export">导出 CSV</a></DropdownMenuItem>
+                ) : null}
+                <DropdownMenuItem asChild><a href="/students">旧版学生档案</a></DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         }
       />
@@ -284,13 +287,14 @@ export default function Students() {
             <button
               key={chip.key || "all"}
               type="button"
+              aria-pressed={on}
               onClick={() => update({ stage: chip.key, page: "" })}
               className={cn(
                 "h-8 border px-3 text-sm font-semibold transition-colors",
                 on ? "border-rule bg-ink text-white" : "border-line bg-background hover:bg-sunk",
               )}
             >
-              {chip.label} <span className={on ? "text-white" : "text-mute"}>{n}</span>
+              {chip.label} <span className={on ? "text-white" : "text-mute"}>{data ? n : "…"}</span>
             </button>
           );
         })}
@@ -299,6 +303,7 @@ export default function Students() {
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <Input
+          aria-label="搜索学生档案"
           ref={searchInput}
           className="w-full max-w-sm"
           placeholder="搜索姓名、编号、学校、顾问…（支持拼音）"
@@ -327,15 +332,15 @@ export default function Students() {
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <Table className="min-w-[760px]">
+          <Table className="md:min-w-[760px]">
             <TableHeader>
               <TableRow>
                 <TableHead>学生</TableHead>
-                <TableHead>学校</TableHead>
-                <TableHead>顾问</TableHead>
-                <TableHead>流程进度</TableHead>
+                <TableHead className="hidden md:table-cell">学校</TableHead>
+                <TableHead className="hidden md:table-cell">顾问</TableHead>
+                <TableHead className="hidden md:table-cell">流程进度</TableHead>
                 <TableHead>下一步</TableHead>
-                <TableHead>更新</TableHead>
+                <TableHead className="hidden md:table-cell">更新</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -362,6 +367,7 @@ export default function Students() {
                               {row.name || "—"}
                             </Link>
                             <div className="font-mono text-xs text-mute">{row.code}</div>
+                            <small className="block text-xs text-mute md:hidden">{[row.school, row.advisor_name].filter(Boolean).join(" · ")}</small>
                           </div>
                           {canDelete ? (
                             <DropdownMenu
@@ -388,9 +394,9 @@ export default function Students() {
                           ) : null}
                         </div>
                       </TableCell>
-                      <TableCell>{row.school || "—"}</TableCell>
-                      <TableCell>{row.advisor_name || "—"}</TableCell>
-                      <TableCell>
+                      <TableCell className="hidden md:table-cell">{row.school || "—"}</TableCell>
+                      <TableCell className="hidden md:table-cell">{row.advisor_name || "—"}</TableCell>
+                      <TableCell className="hidden md:table-cell">
                         <StageBar progress={row.progress} />
                       </TableCell>
                       <TableCell>
@@ -400,7 +406,7 @@ export default function Students() {
                           <span className="font-semibold">{row.progress.label}</span>
                         )}
                       </TableCell>
-                      <TableCell className="text-mute">
+                      <TableCell className="hidden text-mute md:table-cell">
                         {row.updated_at ? row.updated_at.slice(0, 10) : "—"}
                       </TableCell>
                     </TableRow>
@@ -412,7 +418,7 @@ export default function Students() {
 
       {data && data.rows.length === 0 && !error ? (
         <div className="py-10 text-center">
-          <p className="mb-3 text-mute">暂无匹配的学生</p>
+          <p className="mb-3 text-mute">{q || stage ? "暂无匹配的学生" : "当前范围暂无学生档案"}</p>
           {q || stage ? (
             <Button variant="outline" onClick={() => update({ q: "", stage: "", page: "" })}>
               清除筛选

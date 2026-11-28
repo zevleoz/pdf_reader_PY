@@ -20,6 +20,8 @@ const STATUS: Record<string, string> = {
 export default function Handoff() {
   const boot = useBoot();
   const [rows, setRows] = React.useState<Row[]>([]);
+  const [loading, setLoading] = React.useState(true);
+  const detail = React.useRef<HTMLDivElement>(null);
   const [err, setErr] = React.useState("");
   const [active, setActive] = React.useState<number | null>(null);
   const isFront = boot.user.role === "front";
@@ -32,7 +34,8 @@ export default function Handoff() {
         setRows(r.bookings);
         setActive((cur) => cur ?? (r.bookings[0]?.id || null));
       })
-      .catch((e) => live && setErr(errorText(e, "无法载入今日预约")));
+      .catch((e) => live && setErr(errorText(e, "无法载入今日预约")))
+      .finally(() => { if (live) setLoading(false); });
     return () => {
       live = false;
     };
@@ -47,14 +50,19 @@ export default function Handoff() {
       {err ? <p className="py-4 text-[13px] text-attention">{err}</p> : null}
       <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_340px]">
         <div>
-          {rows.length === 0 && !err ? (
+          {loading ? <p role="status" className="py-6 text-sm text-mute">正在载入今日预约…</p> : null}
+          {!loading && rows.length === 0 && !err ? (
             <p className="border-t-2 border-rule py-6 text-[13.5px] text-mute">今天暂无预约</p>
           ) : null}
           {rows.map((r) => (
             <button
               key={r.id}
               type="button"
-              onClick={() => setActive(r.id)}
+              aria-pressed={active === r.id}
+              onClick={() => {
+                setActive(r.id);
+                if (window.matchMedia("(max-width: 767px)").matches) detail.current?.focus();
+              }}
               className={
                 "grid w-full grid-cols-[52px_minmax(0,1fr)_auto] items-center gap-3 border-b border-line py-3 text-left hover:bg-sunk " +
                 (active === r.id ? "bg-sunk" : "")
@@ -75,12 +83,11 @@ export default function Handoff() {
             </button>
           ))}
         </div>
-        <div className="border-t-2 border-rule pt-3 md:sticky md:top-4 md:self-start">
+        <div ref={detail} tabIndex={-1} aria-label="预约交接" role="region" className="border-t-2 border-rule pt-3 md:sticky md:top-4 md:self-start">
           {active ? (
-            <HandoffPanel bookingId={active} showScheduleLink={!isFront} />
-          ) : (
-            <p className="text-[13px] text-mute">选择一条预约查看交接信息</p>
-          )}
+            <HandoffPanel bookingId={active} showScheduleLink={!isFront}
+              onAccountChange={(id, account) => setRows((list) => list.map((r) => r.id === id ? { ...r, account } : r))} />
+          ) : null}
           <Button
             variant="ghost"
             size="sm"

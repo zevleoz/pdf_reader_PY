@@ -280,9 +280,9 @@ export default function ReportFilesTab() {
 
   return (
     <div>
-      <Section title="可交付报告" sub="对外电子交付仍按既有流程与账号权限执行">
+      <Section title="可交付报告" sub="促签个案请先完成解读，并人工核对签约状态，再发送电子版。">
         <div className="overflow-x-auto">
-          <Table className="min-w-[680px]">
+          <Table className="delivery-table md:min-w-[680px]">
             <TableHeader>
               <TableRow>
                 <TableHead>报告</TableHead>
@@ -350,7 +350,7 @@ export default function ReportFilesTab() {
                   <TableCell className="font-mono">—</TableCell>
                   <TableCell>{first_touch.restricted ? "无权查看" : "尚无已确认版本"}</TableCell>
                   <TableCell className="text-right">
-                    <Button variant="outline" size="sm" onClick={() => setTab("first_touch")}>查看</Button>
+                    {!first_touch.restricted ? <Button variant="outline" size="sm" onClick={() => setTab("first_touch")}>查看</Button> : null}
                   </TableCell>
                 </TableRow>
               ) : (
@@ -416,13 +416,7 @@ export default function ReportFilesTab() {
         ) : null}
       </Section>
 
-      <Section title="交付与权限">
-        <div className="grid gap-1.5 text-sm">
-          <p>本页只汇集档案内已有的报告与文件入口；成品、版本、权限与取件沿用原有接口与账号归属。</p>
-          <p>Y4 正式成品的下载仍走原有取件路由；「重新生成」是明确的维护操作，普通下载不会触发重生成。</p>
-          <p className="text-mute">促签个案的签约状态尚未在系统中记录，对外交付前请人工核对。</p>
-        </div>
-      </Section>
+
     </div>
   );
 }

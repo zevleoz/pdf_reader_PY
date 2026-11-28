@@ -101,7 +101,7 @@ export default function Workbench() {
       </div>
     ) : (
       <p className="text-[12.5px] text-mute">
-        我的学生 · {data.bound_advisor}
+        {data.mode === "all" ? "全部事项" : ["我的学生", data.bound_advisor].filter(Boolean).join(" · ")}
       </p>
     )
   ) : null;
@@ -133,9 +133,7 @@ export default function Workbench() {
           </Button>
         </>
       ) : null}
-      <a href="/workspace" className="self-center text-[13px] text-mute underline-offset-2 hover:underline">
-        旧版工作台
-      </a>
+
     </div>
   );
 
@@ -161,6 +159,11 @@ export default function Workbench() {
         </div>
       ) : (
         <>
+          {showAvailability && boot.user.is_assessor ? (
+            <section className="mb-7 border-t-2 border-rule pt-3">
+              <AssessorPanel onClose={() => setShowAvailability(false)} />
+            </section>
+          ) : null}
           <div className="grid grid-cols-1 items-start gap-7 md:grid-cols-[minmax(0,1fr)_270px] lg:grid-cols-[minmax(0,1fr)_320px]">
             <section aria-label="待处理" className="min-w-0">
               {modeSwitch ? <div className="mb-5">{modeSwitch}</div> : null}
@@ -174,23 +177,24 @@ export default function Workbench() {
               ) : (
                 <>
                   <AssignList rows={pending} />
-                  <SideTitle>待处理</SideTitle>
-                  {queue.length === 0 ? (
-                    <p className="py-4 text-sm text-mute">当前范围内没有其他待办。</p>
-                  ) : (
-                    <QueueList
-                      items={queue}
-                      canWrite={canWrite}
-                      full={data.permissions.full}
-                      bookingsLink={bookingsLink}
-                      onRemove={(item) => setRemoved((r) => [...r, itemKey(item)])}
-                      onPackage={setPkg}
-                      notify={notify}
-                    />
-                  )}
+                  {queue.length > 0 ? (
+                    <>
+                      <SideTitle>待处理</SideTitle>
+                      <QueueList
+                        items={queue}
+                        canWrite={canWrite}
+                        full={data.permissions.full}
+                        bookingsLink={bookingsLink}
+                        onRemove={(item) => setRemoved((r) => [...r, itemKey(item)])}
+                        onPackage={setPkg}
+                        notify={notify}
+                      />
+                    </>
+                  ) : null}
                 </>
               )}
-              <div className="mt-3 text-right">
+              <div className="mt-4 flex flex-wrap justify-end gap-4">
+                <a href="/workspace" className="text-[12.5px] text-mute hover:underline">旧版工作台</a>
                 <Link to="/questionnaires" className="text-[12.5px] font-semibold text-hl hover:underline">
                   全部问卷任务
                 </Link>
@@ -201,11 +205,7 @@ export default function Workbench() {
               <UpcomingList rows={data.upcoming} bookingsLink={bookingsLink} />
             </div>
           </div>
-          {showAvailability && boot.user.is_assessor ? (
-            <section className="mt-7 border-t-2 border-rule pt-3">
-              <AssessorPanel onClose={() => setShowAvailability(false)} />
-            </section>
-          ) : null}
+
         </>
       )}
 

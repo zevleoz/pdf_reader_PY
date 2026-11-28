@@ -31,14 +31,20 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
-export default function HandoffPanel({ bookingId, onClose, showScheduleLink = true }: {
+type HandoffProps = {
   bookingId: number;
   onClose?: () => void;
   showScheduleLink?: boolean;
-}) {
+  onAccountChange?: (id: number, account: Account) => void;
+};
+
+export default function HandoffPanel(props: HandoffProps) {
+  return <BookingDetails key={props.bookingId} {...props} />;
+}
+
+function BookingDetails({ bookingId, onClose, showScheduleLink = true, onAccountChange }: HandoffProps) {
   const [booking, setBooking] = React.useState<HandoffBooking | null>(null);
   const [password, setPassword] = React.useState("");
-  const [created, setCreated] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [err, setErr] = React.useState("");
   const [notice, setNotice] = React.useState("");
@@ -55,7 +61,6 @@ export default function HandoffPanel({ bookingId, onClose, showScheduleLink = tr
 
   React.useEffect(() => {
     setPassword("");
-    setCreated(false);
     setNotice("");
     void load();
   }, [load]);
@@ -70,9 +75,12 @@ export default function HandoffPanel({ bookingId, onClose, showScheduleLink = tr
         "/api/booking/" + bookingId + "/handoff" + (reset ? "/reset" : "/account"),
       );
       setPassword(r.password || "");
-      setCreated(r.created);
       setNotice(r.created ? "账号已生成" : reset ? "密码已重置" : "账号已存在，未重置密码");
-      await load();
+      if (booking) {
+        const account = { ...booking.account, exists: true, username: r.username };
+        setBooking({ ...booking, account });
+        onAccountChange?.(bookingId, account);
+      }
     } catch (e) {
       setErr(errorText(e, "操作失败"));
     } finally {
@@ -111,7 +119,7 @@ export default function HandoffPanel({ bookingId, onClose, showScheduleLink = tr
     <div>
       <div className="mb-3 flex items-center gap-2">
         <div>
-          <h3 className="text-[17px] font-bold">预约已确认</h3>
+          <h3 className="text-[17px] font-bold">预约交接</h3>
           <p className="mt-0.5 text-[12.5px] text-mute">确认预约信息，把 Y4 账号交给家长</p>
         </div>
         {onClose ? (
@@ -139,36 +147,38 @@ export default function HandoffPanel({ bookingId, onClose, showScheduleLink = tr
         {booking.account.exists ? (
           <p className="mt-1 break-all font-mono text-[14px]">{booking.account.username}</p>
         ) : (
-          <p className="mt-1 text-[12.5px] text-mute">生成后用户名会显示在这里；初始密码只显示一次。</p>
+          <p className="mt-1 text-[12.5px] text-mute">生成账号后，请在离开前复制初始密码。</p>
         )}
         {password ? (
           <p className="mt-2 break-all bg-background px-2 py-1.5 font-mono text-[14px]">
-            {booking.account.username} / {password}
+            <span className="mr-2 font-sans text-xs text-mute">本次密码</span>{password}
           </p>
         ) : null}
         <div className="mt-2.5 flex flex-wrap gap-2">
-          <Button size="sm" className="shadow-none" disabled={busy} onClick={() => void issue(false)}>
-            {booking.account.exists ? "查看账号" : "生成 Y4 账号"}
-          </Button>
+          {!booking.account.exists && booking.status !== "cancelled" ? (
+            <Button size="sm" className="shadow-none" disabled={busy} onClick={() => void issue(false)}>
+              生成 Y4 账号
+            </Button>
+          ) : null}
           {canReset ? (
             <Button size="sm" variant="outline" className="border-rule shadow-none" disabled={busy} onClick={() => void issue(true)}>
               重置密码
             </Button>
           ) : null}
-          <Button size="sm" variant="outline" className="border-rule shadow-none" onClick={() => void copyAll()}>
+          <Button size="sm" variant={booking.account.exists ? "default" : "outline"} className="shadow-none" disabled={!booking.account.exists || busy || booking.status === "cancelled"} onClick={() => void copyAll()}>
             复制交接信息
           </Button>
         </div>
         <p className="mt-2 text-[12px] text-mute">学生入口：{booking.portal_url}</p>
       </div>
 
-      {notice ? <p className="mt-2 text-[13px] text-ink-2">{notice}</p> : null}
+      {notice ? <p role="status" className="mt-2 text-[13px] text-ink-2">{notice}</p> : null}
       {err ? <p className="mt-2 text-[13px] text-attention">{err}</p> : null}
 
       {booking.student_code && showScheduleLink ? (
         <Link
           className="mt-3 inline-block text-[13px] font-semibold underline-offset-2 hover:underline"
-          to={"/students/" + encodeURIComponent(booking.student_code) + "?tab=schedule"}
+          to={"/students/" + encodeURIComponent(booking.student_code) + "?tab=schedule&booking=" + bookingId}
         >
           到档案里分配测评师
         </Link>

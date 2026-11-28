@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { errorText, getJSON, postJSON } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
+import HandoffPanel from "../booking/HandoffPanel";
 import { Empty, useProfile } from "./common";
 
 type Booking = {
@@ -18,6 +19,7 @@ type Booking = {
   created_by_name: string;
   assessor_id: number | null;
   assessor_name: string;
+  can_handoff: boolean;
   can_assign: boolean;
 };
 type ScheduleResp = {
@@ -55,7 +57,10 @@ export default function ScheduleTab() {
   const focusRef = React.useRef<HTMLDivElement | null>(null);
   const [body, setBody] = React.useState<ScheduleResp | null>(null);
   const [err, setErr] = React.useState("");
+  const [handoff, setHandoff] = React.useState<number | null>(null);
   const [picking, setPicking] = React.useState<number | null>(null);
+  const candidateRequest = React.useRef(0);
+  const [candidateState, setCandidateState] = React.useState<"loading" | "ready" | "error">("loading");
   const [cands, setCands] = React.useState<Candidate[]>([]);
   const [choice, setChoice] = React.useState("");
   const [busy, setBusy] = React.useState(false);
@@ -81,17 +86,24 @@ export default function ScheduleTab() {
   }, [body, focusId]);
 
   async function openCandidates(b: Booking) {
+    const request = ++candidateRequest.current;
     setPicking(b.id);
+    setCandidateState("loading");
+    setCands([]);
     setChoice("");
     try {
       const r = await getJSON<{ candidates: Candidate[] }>(
         "/api/booking/" + b.id + "/assessor-candidates",
       );
+      if (request !== candidateRequest.current) return;
+      setCandidateState("ready");
       setCands(r.candidates);
       const current = r.candidates.find((c) => c.assigned);
       const preferred = current || r.candidates.find((c) => c.is_default);
       setChoice(preferred ? String(preferred.id) : "");
     } catch (e) {
+      if (request !== candidateRequest.current) return;
+      setCandidateState("error");
       setCands([]);
       notify(errorText(e, "无法载入测评师"), "error");
     }
@@ -127,9 +139,11 @@ export default function ScheduleTab() {
             <span className="text-mute">未生成</span>
           )}
         </span>
-        <Link className="ml-auto font-semibold underline-offset-2 hover:underline" to="/booking">
-          去预约页交接账号
-        </Link>
+        {data.permissions.can_write ? (
+          <Link className="ml-auto font-semibold underline-offset-2 hover:underline" to={"/booking?student=" + encodeURIComponent(code)}>
+            为该学生预约
+          </Link>
+        ) : null}
       </div>
 
       {body.bookings.length === 0 ? (
@@ -166,22 +180,34 @@ export default function ScheduleTab() {
               <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[13px]">
                 <span className="text-mute">测评师</span>
                 <b className={b.assessor_name ? "" : "text-mute"}>{b.assessor_name || "未分配"}</b>
+                {b.can_handoff ? (
+                  <Button size="sm" variant="ghost" className="ml-auto" aria-expanded={handoff === b.id}
+                    onClick={() => setHandoff(handoff === b.id ? null : b.id)}>账号交接</Button>
+                ) : null}
                 {b.can_assign && b.status !== "cancelled" ? (
                   <Button
                     variant="outline"
                     size="sm"
-                    className="ml-auto border-rule shadow-none"
+                    className="border-rule shadow-none"
+                    disabled={busy}
                     onClick={() => void openCandidates(b)}
                   >
                     {b.assessor_id ? "改派" : "分配测评师"}
                   </Button>
                 ) : null}
               </div>
+              {handoff === b.id ? (
+                <div className="mt-3 max-w-lg">
+                  <HandoffPanel bookingId={b.id} showScheduleLink={false} onClose={() => setHandoff(null)}
+                    onAccountChange={() => void load()} />
+                </div>
+              ) : null}
               {picking === b.id ? (
                 <div className="mt-2 flex flex-wrap items-center gap-2 bg-sunk p-2">
                   <select
+                    disabled={candidateState !== "ready" || !cands.length || busy}
                     aria-label="选择测评师"
-                    className="h-8 min-w-[220px] border border-line bg-background px-2 text-[13px]"
+                    className="h-8 max-w-full border border-line bg-background px-2 text-[13px]"
                     value={choice}
                     onChange={(e) => setChoice(e.target.value)}
                   >
@@ -205,11 +231,14 @@ export default function ScheduleTab() {
                     variant="ghost"
                     size="sm"
                     className="shadow-none"
-                    onClick={() => setPicking(null)}
+                    disabled={busy}
+                    onClick={() => { candidateRequest.current++; setPicking(null); }}
                   >
                     取消
                   </Button>
-                  {cands.length === 0 ? (
+                  {candidateState === "loading" ? <span role="status" className="text-xs text-mute">正在查询可约测评师…</span> : null}
+                  {candidateState === "error" ? <Button size="sm" variant="outline" onClick={() => void openCandidates(b)}>重新查询</Button> : null}
+                  {candidateState === "ready" && cands.length === 0 ? (
                     <span className="text-[12px] text-mute">
                       该时段暂无同办公室可约测评师；请检查当天排班或改约其他时间
                     </span>

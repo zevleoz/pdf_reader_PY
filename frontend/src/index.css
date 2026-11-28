@@ -83,3 +83,21 @@
     }
   }
 }
+
+/* Keep each report's status and actions together on a narrow screen. */
+@media (max-width: 767px) {
+  .delivery-table thead { @apply sr-only; }
+  .delivery-table tbody { display: block; }
+  .delivery-table tbody tr {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 4px 12px;
+    padding: 14px 0;
+  }
+  .delivery-table td { height: auto; padding: 0; }
+  .delivery-table td:first-child { grid-column: 1; }
+  .delivery-table td:nth-child(2) { text-align: right; }
+  .delivery-table td:nth-child(3) { @apply text-mute; }
+  .delivery-table td:last-child { grid-column: 1 / -1; text-align: left; }
+  .delivery-table td:last-child:not([colspan]) { margin-top: 6px; }
+}

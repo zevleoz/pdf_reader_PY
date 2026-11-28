@@ -43,7 +43,7 @@ export function UpcomingList({ rows, bookingsLink }: { rows: Upcoming[]; booking
             <>
               <span className="min-w-0">
                 <b className="font-semibold">{u.student_name}</b>
-                <small className="block text-[12.5px] leading-[1.3] text-mute">{u.source === "partner" ? "合作平台预约" : "顾问 " + u.advisor_name}</small>
+                <small className="block text-[12.5px] leading-[1.3] text-mute">{u.source === "partner" ? "合作平台预约" : u.advisor_name ? "顾问 " + u.advisor_name : "未指定顾问"}</small>
               </span>
               <span className="ml-auto whitespace-nowrap text-right text-[13px] font-semibold">
                 {valid ? when.getMonth() + 1 + "/" + when.getDate() + " " + weekday(when) : ""}
@@ -59,7 +59,7 @@ export function UpcomingList({ rows, bookingsLink }: { rows: Upcoming[]; booking
                 {body}
               </Link>
               {u.can_assign ? (
-                <Link to={profile + "?tab=schedule"} className="shrink-0 text-[12.5px] font-semibold text-hl hover:underline">
+                <Link to={profile + "?tab=schedule&booking=" + u.booking_id} className="shrink-0 text-[12.5px] font-semibold text-hl hover:underline">
                   分配测评师
                 </Link>
               ) : null}

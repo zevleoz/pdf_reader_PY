@@ -367,6 +367,10 @@ def api_profiling_student_schedule(code):
     can_assign = _wb_can_assign()
     offices = _wb_office_ids() if can_assign else []
     for booking in bookings:
+        booking["can_handoff"] = (
+            booking["status"] != "cancelled" and session.get("role") in ("admin", "advisor")
+            and (session.get("role") == "admin" or scope is None or booking["advisor_name"] == scope)
+        )
         booking["can_assign"] = can_assign and (not offices or booking["location_id"] in offices)
     return jsonify({
         "ok": True,

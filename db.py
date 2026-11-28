@@ -1880,6 +1880,7 @@ def get_student_bookings(student_id: int) -> List[Dict[str, Any]]:
                 "location_id": b.location_id,
                 "location_name": loc_name or "",
                 "source": b.source or "",
+                "advisor_name": b.advisor_name or "",
                 "requester_name": b.requester_name or "",
                 "created_by_name": creator_name or "",
                 "assessor_id": assessor_id,

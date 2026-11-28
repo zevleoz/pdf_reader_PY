@@ -265,7 +265,13 @@ export default function StudentProfile() {
   React.useLayoutEffect(() => {
     const measure = () => {
       const el = listRef.current?.querySelector<HTMLElement>('[data-state="active"]');
-      if (el) setInk({ left: el.offsetLeft, width: el.offsetWidth });
+      const list = listRef.current;
+      if (!el || !list) return;
+      setInk({ left: el.offsetLeft, width: el.offsetWidth });
+      if (el.offsetLeft < list.scrollLeft) list.scrollLeft = el.offsetLeft;
+      else if (el.offsetLeft + el.offsetWidth > list.scrollLeft + list.clientWidth) {
+        list.scrollLeft = el.offsetLeft + el.offsetWidth - list.clientWidth;
+      }
     };
     measure();
     window.addEventListener("resize", measure);

@@ -840,7 +840,7 @@ def _handoff_forbidden(booking: dict):
     if role == "front":
         if booking.get("status") == "cancelled":
             return _err("该预约已取消", 403)
-        if booking.get("appointment_date") != date.today().isoformat():
+        if booking.get("appointment_date") != _booking_now().date().isoformat():
             return _err("前台只能处理当天的预约", 403)
         allowed = _db.list_user_office_ids(user.get("user_id") or 0)
         if not allowed or booking.get("location_id") not in allowed:
@@ -1118,7 +1118,7 @@ def api_handoff_bookings():
     import questionnaire_store as _qs
     user = current_user()
     role = user.get("role")
-    day = date.today()
+    day = _booking_now().date()
     loc_id = None
     front_offices = []
     if role == "front":
@@ -1290,7 +1290,7 @@ def api_assessor_availability():
     if request.method == "GET":
         raw = (request.args.get("start") or "").strip()
         try:
-            start = date.fromisoformat(raw) if raw else date.today()
+            start = date.fromisoformat(raw) if raw else _booking_now().date()
         except ValueError:
             return _err("日期格式错误")
         try:
