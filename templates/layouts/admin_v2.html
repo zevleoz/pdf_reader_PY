@@ -43,30 +43,30 @@
 {# 命令面板脚本必须排在 Alpine 之前：defer 按文档顺序执行，Alpine 初始化
    x-data="commandPalette()" 时该函数必须已定义，否则报 not defined。 #}
 <script src="/command-palette.js" defer></script>
-<script defer src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js"></script>
+<script defer src="/student/assets/alpine-3.14.9.min.js"></script>
 {% block head_extra %}{% endblock %}
 </head>
 <body {% block body_attrs %}{% endblock %} x-data="{ drawer: false }">
 {% set active_key = nav_active|default('') %}
 {% set _initial = (current_display_name or 'Y')[:1] %}
-<div class="shell">
+<div class="shell staff-shell">
 
   <aside class="side" :class="{ 'open': drawer }" aria-label="主导航">
     {% block brand %}
-    <a class="side-brand" href="{{ '/students' if current_role == 'viewer' else '/workspace' }}">
-      <img src="/branding/logo_red.png" alt="凭远教育盾徽">
+    <a class="side-brand" href="{{ '/app/handoff' if current_role == 'front' else '/platforms' }}">
+      <img src="/m1/assets/login_crest_white.png" alt="凭远教育盾徽">
       <span class="txt">
-        <div class="name">凭远教育</div>
-        <div class="sub">Y4 · 综合测评</div>
+        <div class="name">PY Family Institute</div>
+        <div class="sub">切换平台</div>
       </span>
     </a>
     {% endblock %}
 
     <nav class="side-nav">
-      {% for group in nav_groups %}
+      {% for group in staff_rail|default(nav_groups) %}
         {% set g_open = (group.links | selectattr('key', 'equalto', active_key) | list | length) > 0
                         or active_key.startswith(group.key ~ '.') %}
-        {% set multi = (group.links | length) > 1 %}
+        {% set multi = group.key not in ("main", "other") and (group.links | length) > 1 %}
         <div class="side-group"{% if multi %} x-data="{ open: {{ 'true' if g_open else 'false' }} }"{% endif %}>
           {% if multi %}
           <button type="button" class="side-group-label" @click="open = !open"
@@ -88,7 +88,7 @@
                {%- if item.blank %} target="_blank" rel="noopener noreferrer"{% endif %}
                {%- if is_active %} aria-current="page"{% endif %}>
               {{ icon(item.icon, 16) }}
-              <span>{{ item.label }}</span>
+              <span>{{ "预约" if group.key == "main" and item.key == "tools.bookings" else item.label }}</span>
             </a>
             {% endfor %}
           </div>
@@ -97,7 +97,7 @@
     </nav>
 
     <div class="side-foot">
-      <div class="side-motto">WORK HARD · DREAM BIG</div>
+      {% if current_role in ('admin','advisor','viewer') %}<a class="side-item" href="/app/settings">{{ icon('settings', 16) }} 个人设置</a>{% endif %}
       <div class="side-user">
         <span class="side-avatar" aria-hidden="true">{{ _initial }}</span>
         <span class="who">

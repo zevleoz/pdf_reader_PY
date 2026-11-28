@@ -9,7 +9,27 @@ import './workspace.css';
 function Session({ ctx }: { ctx: WorkspaceContext }) {
   const { controller, error, toast } = useWorkspace(ctx);
   if (error) return <p role="alert">{error}</p>;
-  return <><div className="mb-4 flex flex-wrap gap-4 text-sm underline"><Link to={'/students/' + encodeURIComponent(ctx.code) + '?tab=y4'}>Y4 报告 / 学生档案</Link><a href={'/first-touch/students/' + ctx.sid}>原版会谈</a><a href="/first-touch">会谈列表</a><a href="/first-touch/guide">使用指南</a>{ctx.role === "admin" && <a href={"/first-touch/archive/" + ctx.sid}>归档</a>}</div>{toast && <p role="status" className="my-3 border p-3">{toast}</p>}{controller ? <WorkspaceView c={controller} /> : <p>正在加载会谈…</p>}</>;
+  return (
+    <>
+      <nav className="mb-4 flex items-center justify-between gap-4 text-sm" aria-label="会谈导航">
+        <Link className="hover:underline" to={'/students/' + encodeURIComponent(ctx.code) + '?tab=first_touch'}>
+          学生档案 / {ctx.name} / First Touch
+        </Link>
+        <details className="relative">
+          <summary className="cursor-pointer font-semibold">会谈工具</summary>
+          <div className="absolute right-0 z-20 mt-1 grid w-40 gap-3 border bg-background p-3">
+            <Link to={'/students/' + encodeURIComponent(ctx.code) + '?tab=y4'}>Y4 画像</Link>
+            <a href="/first-touch">会谈列表</a>
+            <a href="/first-touch/guide">使用指南</a>
+            {ctx.role === 'admin' && <a href={'/first-touch/archive/' + ctx.sid}>归档</a>}
+            <a href={'/first-touch/students/' + ctx.sid}>原版会谈</a>
+          </div>
+        </details>
+      </nav>
+      {toast && <p role="status" className="my-3 border p-3">{toast}</p>}
+      {controller ? <WorkspaceView c={controller} /> : <p>正在加载会谈…</p>}
+    </>
+  );
 }
 export default function FirstTouch() {
   const { sid = '' } = useParams();

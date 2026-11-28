@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
+import { primaryFirst } from "@/lib/offices";
 import { CONTROL_CLASS, ROLE_DEFAULTS, type CreatePayload, type Role } from "./model";
 
 type FormState = {
@@ -98,6 +99,7 @@ export default function UserCreateForm({
       return;
     }
 
+    const offices = primaryFirst(form.office_ids, locations);
     const failure = await onCreate({
       username,
       password: form.password,
@@ -107,8 +109,8 @@ export default function UserCreateForm({
       student_scope: form.student_scope,
       detail_level: form.detail_level,
       m1_access: form.m1_access ? 1 : 0,
-      office_id: form.office_ids[0] ?? null,
-      office_ids: form.office_ids,
+      office_id: offices[0] ?? null,
+      office_ids: offices,
       is_assessor: form.is_assessor ? 1 : 0,
     });
     if (failure) {
@@ -188,7 +190,7 @@ export default function UserCreateForm({
               </label>
             ))}
           </div>
-          <p className="text-xs text-mute">第一个勾选的办公室为主办公室；新增授权的办公室需要单独排班后才可预约。</p>
+          <p className="text-xs text-mute">研究院主办公室为上海。当前账号主办公室：{locations.find((l) => l.id === primaryFirst(form.office_ids, locations)[0])?.name || "未设置"}。其他授权办公室需单独排班。</p>
         </div>
 
         <label className="flex items-center gap-2 text-sm">

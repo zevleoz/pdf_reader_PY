@@ -1,4 +1,5 @@
 import * as React from "react";
+import { shanghaiOfficeId } from "@/lib/offices";
 import { useSearchParams } from "react-router-dom";
 import { CalendarClock, ChevronLeft, ChevronRight, Pencil, Send } from "lucide-react";
 
@@ -111,7 +112,7 @@ export default function Booking() {
     getJSON<{ locations: Loc[] }>("/api/locations")
       .then((r) => {
         setLocs(r.locations || []);
-        if (r.locations?.length) setLocId((cur) => cur ?? r.locations[0].id);
+        if (r.locations?.length) setLocId((cur) => cur ?? shanghaiOfficeId(r.locations) ?? r.locations[0].id);
       })
       .catch(() => setFailed(true));
   }, []);

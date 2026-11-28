@@ -126,15 +126,15 @@
                         @click="start({{ s.id }})"
                         :disabled="startingId === {{ s.id }}">开始</button>
                 {% elif s.status == 'in_progress' %}
-                <a class="btn btn-sm btn-sec" href="/first-touch/students/{{ s.id }}">继续</a>
+                <a class="btn btn-sm btn-sec" href="/app/first-touch/students/{{ s.id }}">继续</a>
                 {% elif s.status == 'completed' %}
-                <a class="btn btn-sm btn-sec" href="/first-touch/students/{{ s.id }}">查看</a>
+                <a class="btn btn-sm btn-sec" href="/app/first-touch/students/{{ s.id }}">查看</a>
                 {% else %}
-                <a class="btn btn-sm btn-sec" href="/generate">去生成 Y4</a>
+                <a class="btn btn-sm btn-sec" href="{{ '/app/students/' ~ (s.code|urlencode) ~ '?tab=y4&sources=1' if s.code else '/generate' }}">打开 Y4 资料</a>
                 {% endif %}
               {% else %}
                 {% if s.sessionCount and not ctx.restricted %}
-                <a class="btn btn-sm btn-sec" href="/first-touch/students/{{ s.id }}">查看</a>
+                <a class="btn btn-sm btn-sec" href="/app/first-touch/students/{{ s.id }}">查看</a>
                 {% endif %}
               {% endif %}
               <span class="ft-row-error" x-show="errorStudentId === {{ s.id }}" x-text="error"></span>
@@ -220,7 +220,7 @@ function ftHome() {
         if (!resp.ok || data.ok === false) {
           throw new Error(data.error || ('HTTP ' + resp.status));
         }
-        window.location.href = '/first-touch/students/' + sid;
+        window.location.href = '/app/first-touch/students/' + sid;
       } catch (e) {
         this.error = e.message;
         this.errorStudentId = sid;

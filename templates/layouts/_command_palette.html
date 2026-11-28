@@ -7,6 +7,7 @@
    ========================================================================= #}
 {% from "layouts/_icons.html" import icon %}
 <script>
+  window.Y4_CMDK_LINKS = {{ staff_rail|default(nav_groups|default([]))|tojson }};
   window.Y4_CMDK_ROLE = '{{ current_role }}';
   window.Y4_CMDK_ICONS = {
     {%- set _names = ['file', 'grid', 'users', 'clipboard', 'book', 'sliders',

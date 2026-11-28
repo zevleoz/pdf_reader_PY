@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError, deleteJSON, errorText, getJSON, postJSON, putJSON } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { primaryFirst } from "@/lib/offices";
 import PageHeader from "@/shell/PageHeader";
 
 import { PERM_OK, type CheckResponse, type CreatePayload, type ListResponse, type Me, type Role, type UserRow } from "./users/model";
@@ -66,7 +67,7 @@ export default function Users() {
 
   const loadList = React.useCallback(async () => {
     const seq = ++listSeq.current;
-    setListState({ status: "loading" });
+    setListState((current) => current.status === "ready" ? current : { status: "loading" });
     try {
       const data = await getJSON<ListResponse>("/api/users");
       if (seq !== listSeq.current) return;
@@ -188,7 +189,7 @@ export default function Users() {
         reassignments?: { booking_id: number; student_name: string; appointment_time: string }[];
       }>("/api/users/" + user.id, {
         office_ids: officeIds,
-        office_id: officeIds[0] ?? null,
+        office_id: primaryFirst(officeIds, locations, user.office_id)[0] ?? null,
       });
       if (!data.ok) {
         setNotice({ kind: "error", text: data.error || "办公室更新失败" });

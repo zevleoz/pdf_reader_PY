@@ -9,19 +9,11 @@
 (function () {
   'use strict';
 
-  var COMMANDS = [
-    { group: '前往', label: '新建报告生成', hint: '上传 PDF 生成 Y4 报告', href: '/generate', icon: 'file', roles: ['admin', 'advisor'] },
-    { group: '前往', label: '去工作台', hint: '', href: '/workspace', icon: 'grid' },
-    { group: '前往', label: '学生档案', hint: '', href: '/students', icon: 'users' },
-    { group: '前往', label: 'M1', hint: '', href: '/m1', icon: 'target', roles: ['admin', 'advisor'] },
-    { group: '前往', label: '问卷题库', hint: '', href: '/questionnaires/bank', icon: 'book', roles: ['admin', 'advisor'] },
-    { group: '前往', label: '数据总览', hint: '', href: '/insights/dashboard', icon: 'chart' },
-    { group: '前往', label: 'Y4 研判', hint: '', href: '/insights/y4-signals', icon: 'radar' },
-    { group: '前往', label: '6AM 启动模型', hint: '', href: '/insights/six-am', icon: 'target' },
-    { group: '前往', label: '预约管理', hint: '', href: '/tools/bookings', icon: 'calendar', roles: ['admin', 'advisor'] },
-    { group: '前往', label: '解读会纪要', hint: '', href: '/tools/transcript', icon: 'mic', roles: ['admin', 'advisor'] },
-    { group: '管理', label: '用户管理', hint: '', href: '/system/users', icon: 'shield', roles: ['admin'] }
-  ];
+  var COMMANDS = (window.Y4_CMDK_LINKS || []).flatMap(function (group) {
+    return group.links.map(function (link) {
+      return { group: group.title || '前往', label: link.label, href: link.href, icon: link.icon };
+    });
+  });
   window.Y4_COMMANDS = COMMANDS;
 
   function prefersReducedMotion() {
@@ -175,7 +167,7 @@
       run: function (it) {
         if (!it) { return; }
         var href = it.type === 'student'
-          ? ('/students/' + encodeURIComponent(it.code || ''))
+          ? ('/app/students/' + encodeURIComponent(it.code || ''))
           : it.href;
         if (href) {
           this.close();

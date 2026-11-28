@@ -516,6 +516,28 @@ def register_front_desk_guard(app) -> None:
         return jsonify({"ok": False, "error": "前台账号只能处理预约与账号交接"}), 403
 
 
+def staff_rail_groups(groups):
+    """Project the permitted links into the desktop workbench navigation."""
+    links = {item["key"]: item for group in groups for item in group["links"]}
+    if "workspace" not in links:
+        return groups
+    layout = [
+        ("main", "", ("workspace", "students", "tools.bookings")),
+        ("first_touch", "First Touch", ("first_touch", "first_touch.guide")),
+        ("insights", "洞察", ("insights.dashboard", "insights.y4-signals")),
+        ("tools", "工具", ("generate", "tools.bank", "tools.transcript", "tools.internal",
+                           "tools.prompt-lab", "tools.tasks")),
+        ("system", "系统", ("system.users", "system.settings", "system.docs")),
+        ("other", "其他平台", ("m1", "e4")),
+    ]
+    result = []
+    for key, title, keys in layout:
+        items = [links[k] for k in keys if k in links]
+        if items:
+            result.append({"key": key, "title": title, "links": items})
+    return result
+
+
 def register_admin_context(app) -> None:
     """注册管理端模板上下文（在 create_app 内调用一次，所有蓝图共享）。
 
@@ -525,10 +547,12 @@ def register_admin_context(app) -> None:
     @app.context_processor
     def _inject_admin_context():
         role = session.get("role") or ""
+        groups = nav_for_role(role)
         return {
             "current_role": role,
             "current_role_label": ROLE_LABELS.get(role, role),
             "current_display_name": session.get("display_name") or "",
-            "nav_groups": nav_for_role(role),
+            "nav_groups": groups,
+            "staff_rail": staff_rail_groups(groups),
             "policy": account_policy(),
         }

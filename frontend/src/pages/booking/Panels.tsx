@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 
 import { md, wdOf, type Loc, type Picked, type Slot, type StudentHit } from "./model";
 
-const RULE = "需提前一天预约 · 每时段最多 4 人 · 可选未来 30 天";
+const RULE = "内部代约可选今日剩余时段；家长自助预约最早可选明天。余位以校区日历为准。";
 
 function Mark({ name }: { name: string }) {
   return (

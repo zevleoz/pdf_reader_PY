@@ -169,7 +169,7 @@ export default function UserTable(props: Props) {
                               : userOfficeIds(user).filter((id) => id !== l.id),
                           )}
                         />
-                        <span>{l.name}</span>
+                        <span>{l.name}{l.id === user.office_id ? "（主）" : ""}</span>
                       </label>
                     );
                   })}

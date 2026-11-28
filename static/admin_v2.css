@@ -800,3 +800,33 @@ input[type="checkbox"]:disabled, input[type="radio"]:disabled { cursor: not-allo
 }
 .menu-btn { display: none; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: var(--r-sm); color: var(--ink-2); }
 .menu-btn:hover { background: var(--bg); }
+
+/* Desktop Family Institute shell. The report renderer has its own stylesheet. */
+@media screen and (min-width: 1024px) {
+  .staff-shell {
+    --side-w: 216px; --side: #e2001a; --side-text: #fff; --side-text-strong: #fff;
+    --side-line: rgb(255 255 255 / 30%); --side-hover: rgb(255 255 255 / 15%);
+    --bg: #fff; --ink: #0e0e0e; --muted: #666; --line: #dedede;
+    --r: 0px; --r-sm: 0px;
+    background: white;
+  }
+  .staff-shell .side-brand { padding: 18px 16px; border: 0; }
+  .staff-shell .side-brand img { width: 36px; height: 36px; object-fit: contain; }
+  .staff-shell .side-brand .name { letter-spacing: 0; font-size: 14px; }
+  .staff-shell .side-brand .sub { letter-spacing: 0; font-size: 12px; }
+  .staff-shell .side-nav { padding: 0 12px 12px; }
+  .staff-shell .side-group { margin-top: 8px; }
+  .staff-shell .side-group:first-child .side-item { height: 40px; font-size: 14px; }
+  .staff-shell .side-group-label { min-height: 32px; opacity: 1; font-size: 13px; letter-spacing: 0; }
+  .staff-shell .side-item.is-active { background: white; color: #c70017; }
+  .staff-shell .side-item.is-active::before { display: none; }
+  .staff-shell .side-foot > a { margin-bottom: 12px; }
+  .staff-shell .topbar { height: 48px; border: 0; }
+  .staff-shell .topbar .role-pill, .staff-shell .topbar > .who { display: none; }
+  .staff-shell .search-trigger { background: #f1f1f1; border: 0; }
+  .staff-shell .content { max-width: none; padding: 8px 40px 32px; }
+  .staff-shell .page-title, .staff-shell .ft-hero h1 { font-size: clamp(32px, 3.1vw, 48px); line-height: 1.12; }
+  .staff-shell .ft-hero { padding: 4px 0 18px; border: 0; }
+  .staff-shell .btn-primary { background: #111; border-color: #111; color: #fff; }
+  .staff-shell .btn-primary:hover { background: #333; }
+}

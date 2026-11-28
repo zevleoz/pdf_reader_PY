@@ -59,7 +59,7 @@ def _seed_four_statuses(qdb) -> dict[str, int]:
 
 def test_student_list_renders_status_and_action(client, qdb):
     login_as(client, qdb)
-    _seed_four_statuses(qdb)
+    students = _seed_four_statuses(qdb)
 
     html = client.get("/first-touch").get_data(as_text=True)
 
@@ -71,8 +71,8 @@ def test_student_list_renders_status_and_action(client, qdb):
     assert ">开始</button>" in html
     assert ">继续</a>" in html
     assert ">查看</a>" in html
-    assert ">去生成 Y4</a>" in html
-    assert 'href="/generate"' in html
+    assert 'href="/app/students/Y4-9303?tab=y4&amp;sources=1"' in html
+    assert f'href="/app/first-touch/students/{students["in_progress"]}"' in html
 
 
 def test_home_has_search_and_filter_counts(client, qdb):
