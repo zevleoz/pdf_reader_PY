@@ -20,7 +20,7 @@ function Session({ ctx }: { ctx: WorkspaceContext }) {
           <div className="absolute right-0 z-20 mt-1 grid w-40 gap-3 border bg-background p-3">
             <Link to={'/students/' + encodeURIComponent(ctx.code) + '?tab=y4'}>Y4 画像</Link>
             <a href="/first-touch">会谈列表</a>
-            <a href="/first-touch/guide">使用指南</a>
+            <a href={'/first-touch/guide?from=' + ctx.sid}>使用指南</a>
             {ctx.role === 'admin' && <a href={'/first-touch/archive/' + ctx.sid}>归档</a>}
             <a href={'/first-touch/students/' + ctx.sid}>原版会谈</a>
           </div>

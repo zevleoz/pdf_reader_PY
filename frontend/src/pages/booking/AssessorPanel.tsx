@@ -15,6 +15,7 @@ type Avail = {
 };
 type Cell = { day: number; slot: number };
 type Range = { from: Cell; to: Cell; open: boolean };
+type EditMode = "open" | "close";
 
 function readCell(target: EventTarget | null): Cell | null {
   const cell = target instanceof Element ? target.closest<HTMLElement>("[data-availability-day]") : null;
@@ -32,11 +33,19 @@ export default function AssessorPanel({ onClose, onSaved }: { onClose: () => voi
   const [err, setErr] = React.useState("");
   const [reload, setReload] = React.useState(0);
   const [officeId, setOfficeId] = React.useState<number | null>(null);
+  const [offices, setOffices] = React.useState<{ id: number; name: string }[]>([]);
+  const [mode, setMode] = React.useState<EditMode>("close");
+  const [status, setStatus] = React.useState("");
   const [preview, setPreview] = React.useState<Range | null>(null);
   const gesture = React.useRef<{ pointer: number; range: Range } | null>(null);
   const keyboardAnchor = React.useRef<Cell | null>(null);
   const grid = React.useRef<HTMLDivElement>(null);
+  const root = React.useRef<HTMLDivElement>(null);
   const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+
+  React.useEffect(() => {
+    root.current?.focus();
+  }, []);
 
   React.useEffect(() => {
     let active = true;
@@ -46,6 +55,7 @@ export default function AssessorPanel({ onClose, onSaved }: { onClose: () => voi
       .then((result) => {
         if (!active) return;
         setData(result);
+        if (result.offices?.length) setOffices(result.offices);
         if (officeId == null && result.office_id != null) setOfficeId(result.office_id);
       })
       .catch((e) => { if (active) setErr(errorText(e, "无法载入可约时段")); });
@@ -66,22 +76,24 @@ export default function AssessorPanel({ onClose, onSaved }: { onClose: () => voi
     return () => window.removeEventListener("blur", cancel);
   }, [cancel]);
 
+  function resetFeedback() {
+    setStatus("");
+    setErr("");
+  }
+
   function changeWeek(offset: number) {
     cancel();
     setData(null);
-    setErr("");
+    resetFeedback();
     keyboardAnchor.current = null;
     if (offset) setStart(addDays(start, offset));
     else setReload((value) => value + 1);
   }
 
-  function opens(cell: Cell) {
-    return !!data && data.availability[days[cell.day]]?.[data.time_slots[cell.slot]] === false;
-  }
-
   async function save(range: Range) {
     if (!data || busy) return;
     setBusy(true);
+    setStatus("");
     setErr("");
     const selected = days.flatMap((date, day) => {
       if (!within(day, range.from.day, range.to.day)) return [];
@@ -105,6 +117,7 @@ export default function AssessorPanel({ onClose, onSaved }: { onClose: () => voi
     });
     setData({ ...data, availability: { ...data.availability, ...saved } });
     setErr(failed.join("；"));
+    setStatus(Object.keys(saved).length ? "已保存" : "");
     setBusy(false);
     if (Object.keys(saved).length) onSaved?.();
   }
@@ -113,9 +126,10 @@ export default function AssessorPanel({ onClose, onSaved }: { onClose: () => voi
     if (event.button !== 0 || !event.isPrimary || gesture.current || busy) return;
     const cell = readCell(event.target);
     if (!cell) return;
-    const range = { from: cell, to: cell, open: opens(cell) };
+    const range = { from: cell, to: cell, open: mode === "open" };
     gesture.current = { pointer: event.pointerId, range };
     keyboardAnchor.current = cell;
+    setStatus("");
     setPreview(range);
     event.currentTarget.setPointerCapture(event.pointerId);
   }
@@ -138,19 +152,23 @@ export default function AssessorPanel({ onClose, onSaved }: { onClose: () => voi
     void save(range);
   }
 
+  const officeName = offices.find((office) => office.id === officeId)?.name || "";
+  const range = md(days[0]) + " – " + md(days[6]);
+  const meta = [officeName, range, busy ? "保存中…" : status].filter(Boolean).join(" · ");
+
   return (
-    <div>
+    <div ref={root} tabIndex={-1} aria-labelledby="assessor-availability-title" className="outline-none">
       <div className="mb-2 flex items-center gap-2">
-        <h3 className="text-[17px] font-bold">我的可约时段</h3>
+        <h3 id="assessor-availability-title" className="text-[17px] font-bold">我的可约时段</h3>
         <Button variant="ghost" size="sm" className="ml-auto shadow-none" disabled={busy} onClick={onClose}>
           关闭
         </Button>
       </div>
-      <p className="mb-3 text-[12.5px] text-mute">点按一个格子，或按住拖选一段时段。松开后按起始格的状态统一开放或关闭。时段默认可约，请标记你无法到场的时段。</p>
-      {data?.offices && data.offices.length > 1 ? (
+      <p role="status" className="mb-2 text-[12.5px] text-mute">{meta}</p>
+      {offices.length > 1 ? (
         <div className="mb-2 flex flex-wrap items-center gap-1.5">
           <span className="mr-1 text-[12.5px] text-mute">办公室</span>
-          {data.offices.map((office) => (
+          {offices.map((office) => (
             <button
               key={office.id}
               type="button"
@@ -159,7 +177,7 @@ export default function AssessorPanel({ onClose, onSaved }: { onClose: () => voi
                 if (office.id === officeId) return;
                 cancel();
                 setData(null);
-                setErr("");
+                resetFeedback();
                 setOfficeId(office.id);
               }}
               className={cn(
@@ -172,20 +190,40 @@ export default function AssessorPanel({ onClose, onSaved }: { onClose: () => voi
           ))}
         </div>
       ) : null}
-      <div className="mb-2 flex items-center gap-2">
-        <Button variant="outline" size="sm" className="border-rule px-2 shadow-none" disabled={busy} onClick={() => changeWeek(-7)}>
-          上一周
-        </Button>
-        <b className="text-[13.5px]">{md(days[0])} – {md(days[6])}</b>
-        <Button variant="outline" size="sm" className="border-rule px-2 shadow-none" disabled={busy} onClick={() => changeWeek(7)}>
-          下一周
-        </Button>
-        {busy ? <span role="status" className="text-xs text-mute">保存中…</span> : null}
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <div role="group" aria-label="时段编辑方式" className="inline-flex border border-rule">
+          {([["open", "设为可约"], ["close", "设为不可约"]] as [EditMode, string][]).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              disabled={busy}
+              aria-pressed={mode === key}
+              onClick={() => { cancel(); setMode(key); setStatus(""); }}
+              className={cn(
+                "min-h-7 px-2.5 text-[12.5px] font-semibold first:border-r first:border-rule",
+                mode === key ? "bg-ink text-background" : "text-mute hover:text-ink",
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <span className="ml-auto flex items-center gap-2">
+          <Button variant="outline" size="sm" className="border-rule px-2 shadow-none" disabled={busy} onClick={() => changeWeek(-7)}>
+            上一周
+          </Button>
+          <Button variant="outline" size="sm" className="border-rule px-2 shadow-none" disabled={busy} onClick={() => changeWeek(7)}>
+            下一周
+          </Button>
+        </span>
       </div>
+      <p className="mb-2 text-[12.5px] text-mute">
+        先选「设为可约」或「设为不可约」，再点按一个格子，或按住拖选一段时段；松开后按所选方式保存。
+      </p>
       {err ? <p role="alert" className="mb-2 text-[13px] text-attention">{err}</p> : null}
       {!data ? (
         err ? <Button variant="outline" size="sm" onClick={() => changeWeek(0)}>重试</Button>
-          : <p className="text-[13px] text-mute">正在载入…</p>
+          : <p role="status" className="text-[13px] text-mute">正在载入{officeName ? " " + officeName : ""} · {range}…</p>
       ) : (
         <div className="overflow-x-auto">
           <div
@@ -233,7 +271,7 @@ export default function AssessorPanel({ onClose, onSaved }: { onClose: () => voi
                         const to = { day, slot };
                         const from = (event.shiftKey && keyboardAnchor.current) || to;
                         keyboardAnchor.current = to;
-                        void save({ from, to, open: opens(from) });
+                        void save({ from, to, open: mode === "open" });
                       }}
                     >
                       {closed ? "关" : ""}

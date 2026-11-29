@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 
 import { md, wdOf, type Loc, type Picked, type Slot, type StudentHit } from "./model";
 
-const RULE = "内部代约可选今日剩余时段；家长自助预约最早可选明天。余位以校区日历为准。";
+const RULE = "余位以校区日历为准。";
 
 function Mark({ name }: { name: string }) {
   return (
@@ -26,6 +26,7 @@ export function SlotPanel({
   picked,
   setPicked,
   onBooked,
+  onRefresh,
   onClose,
   requesterDefault,
 }: {
@@ -36,6 +37,7 @@ export function SlotPanel({
   picked: Picked | null;
   setPicked: (p: Picked | null) => void;
   onBooked: (id: number, label: string) => void;
+  onRefresh?: () => void;
   onClose: () => void;
   requesterDefault: string;
 }) {
@@ -98,6 +100,7 @@ export function SlotPanel({
       onBooked(r.booking_id, picked.name + " · " + md(slot.date) + " " + slot.time);
     } catch (e) {
       setErr(errorText(e, "预约失败"));
+      onRefresh?.();
     } finally {
       setBusy(false);
     }
@@ -127,9 +130,10 @@ export function SlotPanel({
     <div>
       <h3 className="text-[17px] font-bold">
         {md(slot.date)} {wdOf(slot.date)} {slot.time}
+        <small className="ml-2 text-[13px] font-normal text-mute">{loc.name}</small>
       </h3>
       <p className="mb-3 mt-1 text-[13px] text-mute">
-        {loc.name} · 已约 {slot.count} / {limit}
+        已约 {slot.count} / {limit}
       </p>
       {availableNames.length || assignedNames.length ? (
         <div className="mb-3 space-y-0.5 text-[12.5px] text-mute">
@@ -201,11 +205,12 @@ export function SlotPanel({
             <span className="truncate text-ink-2">{requesterDefault || "当前账号"}</span>
           </div>
           {err ? <p className="mt-2 text-[13px] text-attention">{err}</p> : null}
-          <div className="mt-3 flex gap-2">
-            <Button className="flex-1 shadow-none" disabled={!picked || busy} onClick={confirm}>
-              预约这个时段
+          <p className="mt-2 text-[12px] text-mute">内部代约可选当天剩余时段；家长自助预约最早可选明天。</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button size="sm" className="flex-1 whitespace-normal shadow-none" disabled={!picked || busy} onClick={confirm}>
+              {busy ? "正在预约…" : "预约 " + loc.name + " · " + md(slot.date) + " " + slot.time}
             </Button>
-            <Button variant="outline" className="border-rule shadow-none" onClick={onClose}>
+            <Button variant="outline" size="sm" className="border-rule shadow-none" onClick={onClose}>
               取消
             </Button>
           </div>

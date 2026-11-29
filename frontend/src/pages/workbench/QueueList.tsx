@@ -73,9 +73,9 @@ export function AssignList({ rows }: { rows: PendingAssignment[] }) {
                 : ""}
             </span>
             {profile ? (
-              <Link to={profile} className="text-[12.5px] font-semibold text-hl hover:underline">
-                分配
-              </Link>
+              <Button size="sm" className={cn(btnClass, "border-ink bg-ink text-white hover:bg-ink/90")} asChild>
+                <Link to={profile}>分配测评师</Link>
+              </Button>
             ) : null}
           </div>
         );

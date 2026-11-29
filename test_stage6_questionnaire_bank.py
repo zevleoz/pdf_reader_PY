@@ -113,7 +113,7 @@ def test_page_source_contract():
     for needle in (
         "/api/questionnaires/bank?with_schema=1",
         "/toggle",
-        "查看题目",
+        "问卷题目 · ",
         "收起题目",
         "其他题目",
         "旧版题库",

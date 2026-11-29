@@ -23,11 +23,11 @@ def test_student_progress_context_report_points_to_generate(monkeypatch):
     assert ctx["suggestion"]["action_href"] == "/generate"
 
 
-def test_student_progress_context_minutes_points_to_transcript(monkeypatch):
+def test_student_progress_context_minutes_points_to_app_workspace(monkeypatch):
     _stub(monkeypatch, "minutes")
     ctx = _student_progress_context(1)
     assert ctx["label"] == "会议纪要"
-    assert ctx["suggestion"]["action_href"] == "/tools/transcript"
+    assert ctx["suggestion"]["action_href"] == "/app/minutes?student_id=1"
 
 
 def test_student_progress_context_pending_approval_points_to_workspace(monkeypatch):

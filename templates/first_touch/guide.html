@@ -5,6 +5,10 @@
 {% block page_title %}使用指南{% endblock %}
 
 {% block page_actions %}
+{% set back_sid = request.args.get('from', '') %}
+{% if back_sid and back_sid.isdigit() %}
+<a class="btn btn-primary" href="/app/first-touch/students/{{ back_sid }}">返回当前会谈</a>
+{% endif %}
 <a class="btn btn-sec" href="/first-touch">{{ icon('chevron-left', 13) }} 返回学生列表</a>
 {% endblock %}
 
@@ -35,6 +39,12 @@
     display: flex; flex-direction: column; gap: 6px;
   }
   .ft-guide-step li { font-size: 12.5px; line-height: 1.72; color: var(--ink-2); }
+  .ft-guide-gate {
+    margin-top: 12px; padding: 10px 12px; border-radius: var(--r-sm);
+    background: var(--bg); border: 1px solid var(--line-soft);
+  }
+  .ft-guide-gate b { font-size: 12.5px; font-weight: 650; color: var(--ink); }
+  .ft-guide-gate p { margin-top: 3px; font-size: 12.5px; line-height: 1.7; color: var(--ink-2); }
 </style>
 {% endblock %}
 
@@ -87,8 +97,12 @@
     <ul>
       <li>可选上传会谈转写，AI 会指出漏记的兴趣和打分冲突，逐条选择「采纳」或「忽略」。</li>
       <li>需要时生成总结和项目建议，内容都可以修改。</li>
-      <li>至少 3 个已打分兴趣并写好总结后，确认生成报告。已生成的版本不能修改，之后再改会创建新版本。</li>
+      <li>确认生成报告后版本不能修改；之后再改会创建新版本。</li>
     </ul>
+    <div class="ft-guide-gate">
+      <b>会后确认条件</b>
+      <p>至少 3 项已评分兴趣 · 已填写会谈总结。会谈顶部的阶段编号只表示浏览进度，不代表这些条件已完成。</p>
+    </div>
   </section>
 </div>
 {% endblock %}

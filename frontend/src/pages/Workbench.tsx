@@ -78,6 +78,7 @@ export default function Workbench() {
   const pending = data?.pending_assignments ?? [];
   const total = queue.length + pending.length;
   const canWrite = !!data?.permissions.can_write;
+  const scopeLabel = data ? (data.mode === "all" ? "全部事项" : ["我的学生", data.bound_advisor].filter(Boolean).join(" · ")) : "";
 
   const modeSwitch = data ? (
     data.can_switch ? (
@@ -100,9 +101,7 @@ export default function Workbench() {
         ))}
       </div>
     ) : (
-      <p className="text-[12.5px] text-mute">
-        {data.mode === "all" ? "全部事项" : ["我的学生", data.bound_advisor].filter(Boolean).join(" · ")}
-      </p>
+      <p className="text-[12.5px] text-mute">{scopeLabel}</p>
     )
   ) : null;
 
@@ -141,7 +140,7 @@ export default function Workbench() {
     <div>
       <PageHeader
         title="工作台"
-        sub={data ? total + " 件事等你处理 · " + todayText : todayText}
+        sub={data ? scopeLabel + " · " + total + " 件事等你处理 · " + todayText : todayText}
         actions={data ? actions : undefined}
       />
 
@@ -159,11 +158,6 @@ export default function Workbench() {
         </div>
       ) : (
         <>
-          {showAvailability && boot.user.is_assessor ? (
-            <section className="mb-7 border-t-2 border-rule pt-3">
-              <AssessorPanel onClose={() => setShowAvailability(false)} />
-            </section>
-          ) : null}
           <div className="grid grid-cols-1 items-start gap-7 md:grid-cols-[minmax(0,1fr)_270px] lg:grid-cols-[minmax(0,1fr)_320px]">
             <section aria-label="待处理" className="min-w-0">
               {modeSwitch ? <div className="mb-5">{modeSwitch}</div> : null}
@@ -202,6 +196,11 @@ export default function Workbench() {
             </section>
 
             <div className="flex flex-col gap-[26px]">
+              {showAvailability && boot.user.is_assessor ? (
+                <section aria-label="我的可约时段" className="border-t-2 border-rule pt-3">
+                  <AssessorPanel onClose={() => setShowAvailability(false)} />
+                </section>
+              ) : null}
               <UpcomingList rows={data.upcoming} bookingsLink={bookingsLink} />
             </div>
           </div>

@@ -8,10 +8,10 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError, deleteJSON, errorText, getJSON, postJSON, putJSON } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { primaryFirst } from "@/lib/offices";
+import { officeName, primaryFirst } from "@/lib/offices";
 import PageHeader from "@/shell/PageHeader";
 
-import { PERM_OK, type CheckResponse, type CreatePayload, type ListResponse, type Me, type Role, type UserRow } from "./users/model";
+import { PERM_OK, type CheckResponse, type CreatePayload, type ListResponse, type Me, type Role, type UserRow, userOfficeIds } from "./users/model";
 import UserCreateForm from "./users/UserCreateForm";
 import UserTable from "./users/UserTable";
 
@@ -61,7 +61,7 @@ export default function Users() {
   const [notice, setNotice] = React.useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [creating, setCreating] = React.useState(false);
   const [busyIds, setBusyIds] = React.useState<Set<number>>(new Set());
-  const [locations, setLocations] = React.useState<{ id: number; name: string }[]>([]);
+  const [locations, setLocations] = React.useState<{ id: number; name: string; active?: boolean }[]>([]);
   const busyRef = React.useRef<Set<number>>(new Set());
   const listSeq = React.useRef(0);
 
@@ -121,7 +121,7 @@ export default function Users() {
   React.useEffect(() => {
     if (identity.status === "ready") {
       void loadList();
-      getJSON<{ locations: { id: number; name: string }[] }>("/api/locations")
+      getJSON<{ locations: { id: number; name: string; active?: boolean }[] }>("/api/locations?include_inactive=1")
         .then((r) => setLocations(r.locations))
         .catch(() => setLocations([]));
     }
@@ -183,26 +183,34 @@ export default function Users() {
     if (busyRef.current.has(user.id)) return;
     markBusy(user.id, true);
     try {
+      const primary = primaryFirst(officeIds, locations, user.office_id)[0] ?? null;
       const data = await putJSON<{
         ok: boolean;
         error?: string;
         reassignments?: { booking_id: number; student_name: string; appointment_time: string }[];
       }>("/api/users/" + user.id, {
         office_ids: officeIds,
-        office_id: primaryFirst(officeIds, locations, user.office_id)[0] ?? null,
+        office_id: primary,
       });
       if (!data.ok) {
         setNotice({ kind: "error", text: data.error || "办公室更新失败" });
       } else {
         const pending = data.reassignments || [];
-        setNotice({
-          kind: "ok",
-          text: pending.length
-            ? `办公室已更新。${pending.length} 个未来预约需重新安排：` +
-              pending.slice(0, 3).map((item) => `${item.student_name} ${item.appointment_time.slice(5, 16).replace("T", " ")}`).join("、") +
-              (pending.length > 3 ? " 等" : "")
-            : "办公室已更新",
-        });
+        const revoked = userOfficeIds(user)
+          .filter((id) => !officeIds.includes(id))
+          .map((id) => officeName(locations, id))
+          .filter(Boolean);
+        const head = revoked.length ? `办公室已更新，撤销：${revoked.join("、")}` : "办公室已更新";
+        const primaryLine = primary !== user.office_id || revoked.length
+          ? `；主办公室：${officeName(locations, primary) || "未设置"}`
+          : "";
+        const pendingLine = pending.length
+          ? `。${pending.length} 个未来预约需重新安排：` +
+            pending.slice(0, 3).map((item) => `${item.student_name} ${item.appointment_time.slice(5, 16).replace("T", " ")}`).join("、") +
+            (pending.length > 3 ? " 等" : "") +
+            "（预约仍保留原测评师，需人工改派）"
+          : "。";
+        setNotice({ kind: "ok", text: head + primaryLine + pendingLine });
       }
       await loadList();
     } catch (error) {

@@ -229,7 +229,7 @@ export default function ReportFilesTab() {
     const isCurrentRound = y4?.report_id === r.id;
     return (
       <div>
-        <FileLine name="Y4 综合报告快照" type="数据" date={date} note={isCurrentRound ? "当前轮次成品见上方「可交付报告」" : undefined}>
+        <FileLine name="Y4 综合报告快照" type="数据" date={date} note={isCurrentRound ? "当前轮次成品见上方「对外交付」" : undefined}>
           <Button variant="outline" size="sm" asChild>
             <a href={"/api/reports/" + r.id + "/raw?download=1"} download>数据 JSON</a>
           </Button>
@@ -280,7 +280,11 @@ export default function ReportFilesTab() {
 
   return (
     <div>
-      <Section title="可交付报告" sub="促签个案请先完成解读，并人工核对签约状态，再发送电子版。">
+      <Section title="对外交付" sub="下载已生成版本后由研究员人工发送；系统不会直接发送给家庭。">
+        <div role="note" className="mb-3 border-l-2 border-attention pl-3 text-[12.5px] leading-relaxed">
+          <b className="font-semibold text-ink">发送前人工核对</b>
+          <span className="text-mute"> 促签个案：先完成解读会，核对签约状态，再发送电子版。</span>
+        </div>
         <div className="overflow-x-auto">
           <Table className="delivery-table md:min-w-[680px]">
             <TableHeader>
@@ -301,10 +305,10 @@ export default function ReportFilesTab() {
                     <Button variant="outline" size="sm" onClick={() => setTab("y4")}>查看</Button>
                     {y4Ready ? (
                       <Button variant="outline" size="sm" asChild>
-                        <a href={y4Base + "/build/file"}>下载 PDF</a>
+                        <a href={y4Base + "/build/file"}>下载已生成版本</a>
                       </Button>
                     ) : (
-                      <Button variant="outline" size="sm" disabled>下载 PDF</Button>
+                      <Button variant="outline" size="sm" disabled>下载已生成版本</Button>
                     )}
                   </span>
                 </TableCell>
@@ -377,7 +381,7 @@ export default function ReportFilesTab() {
         </div>
       </Section>
 
-      <Section title="其他文件与纪要" sub="研究员内部材料，不随对外交付开放">
+      <Section title="其他文件与纪要" sub="研究员内部查阅；这里的数据与纪要不随对外交付开放。">
         <Gate res={files}>
           {(d) => {
             if (d.reports.length === 0) return <Empty>该学生暂无历史报告文件</Empty>;

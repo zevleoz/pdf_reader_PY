@@ -155,6 +155,53 @@
       overflow-y: auto;
       margin-top: 8px;
     }
+    /* 反馈记录（本次会话）与候选版本：两个独立动作，各自留痕 */
+    .fb-hint {
+      margin-top: 6px;
+      font-size: 11.5px;
+      line-height: 1.6;
+      color: var(--muted);
+    }
+    .fb-log {
+      margin-top: 10px;
+      border: 1px solid var(--line-soft);
+      border-radius: 8px;
+      padding: 8px 10px;
+      background: var(--paper);
+    }
+    .fb-log-head {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .fb-log-item {
+      font-size: 12px;
+      line-height: 1.6;
+      color: var(--ink-2);
+      padding: 5px 0;
+      border-top: 1px dashed var(--line-soft);
+      word-break: break-word;
+    }
+    .fb-log-item:first-of-type { border-top: 0; }
+    .fb-log-item .fb-meta {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10.5px;
+      color: var(--muted);
+      margin-right: 6px;
+    }
+    .candidate-block {
+      margin-top: 18px;
+      padding-top: 16px;
+      border-top: 1px solid var(--line-soft);
+    }
+    .candidate-note {
+      margin: 6px 0 10px;
+      font-size: 12px;
+      line-height: 1.65;
+      color: var(--muted);
+    }
+    .candidate-note.is-ready { color: var(--ink-2); }
     .history-tabs {
       display: flex;
       gap: 4px;
@@ -704,13 +751,28 @@
       <div style="margin-bottom: 12px;">
         <span class="label-sm">反馈意见（越具体越好）</span>
         <textarea class="feedback-textarea" id="feedbackInput" placeholder="例：输出太长，没有锚定四维框架，自创了'内耗型'这个术语..." spellcheck="false"></textarea>
+        <div class="fb-hint">两步分开记录：先保存反馈，再由 AI 生成候选 Prompt。</div>
+        <button class="btn-sm" id="saveFeedbackBtn" onclick="saveFeedback()" style="width: 100%; margin-top: 8px;" disabled>
+          保存反馈（本次会话）
+        </button>
+        <div class="fb-log" id="feedbackLog" style="display: none;">
+          <div class="fb-log-head">本次会话已记录反馈</div>
+          <div id="feedbackLogList"></div>
+        </div>
       </div>
-      <button class="btn-sm primary" id="iterateBtn" onclick="submitFeedback()" style="width: 100%;" disabled>
-        提交反馈并自动迭代
-      </button>
+      <div class="candidate-block">
+        <span class="label-sm">候选 Prompt</span>
+        <p class="candidate-note" id="candidateNote">尚未生成候选版本。保存反馈后可生成。</p>
+        <button class="btn-sm primary" id="iterateBtn" onclick="submitFeedback()" style="width: 100%;" disabled>
+          生成候选 Prompt
+        </button>
+      </div>
       <div id="diffArea" style="margin-top: 16px; display: none;">
-        <span class="label-sm">Prompt 改动</span>
+        <span class="label-sm">候选版本改动</span>
         <div class="diff-box" id="diffContent"></div>
+        <button class="btn-sm" id="rerunBtn" onclick="runInterpretation()" style="width: 100%; margin-top: 10px; display: none;">
+          用候选版本重新运行解读
+        </button>
       </div>
     </div>
   </div>
@@ -821,6 +883,9 @@
     subcats: {"E1":["学习信心","学校融入度","亲子依恋","焦虑状态","自我概念"],"E2":["睡眠","饮食","运动"],"E3":["大脑引擎","动力引擎"],"E4":["学习策略","多元智能与自我认知","职业兴趣与价值观"]},
   };
   let e4State = { phase: 'idle', content_md: '', fname: 'E4评估_protocol.md' };
+  /* 反馈记录与候选版本分开：反馈先入册，之后才允许生成候选 Prompt */
+  let feedbackLog = [];
+  let pendingFeedback = null;
 
   // Esc 关闭最上层弹层
   document.addEventListener('keydown', e => {
@@ -1466,9 +1531,37 @@
       document.querySelectorAll('.star').forEach((s, i) => {
         s.classList.toggle('active', i < val);
       });
-      document.getElementById('iterateBtn').disabled = (val === 0 || !lastOutput);
+      updateFeedbackControls();
     });
   });
+  document.getElementById('feedbackInput').addEventListener('input', updateFeedbackControls);
+
+  function updateFeedbackControls() {
+    const saveBtn = document.getElementById('saveFeedbackBtn');
+    const genBtn = document.getElementById('iterateBtn');
+    const text = (document.getElementById('feedbackInput').value || '').trim();
+    if (saveBtn) saveBtn.disabled = !(text && currentRating > 0 && lastOutput);
+    if (genBtn) genBtn.disabled = !pendingFeedback;
+  }
+
+  function renderFeedbackLog() {
+    const box = document.getElementById('feedbackLog');
+    const list = document.getElementById('feedbackLogList');
+    if (!box || !list) return;
+    list.innerHTML = '';
+    if (!feedbackLog.length) { box.style.display = 'none'; return; }
+    box.style.display = '';
+    feedbackLog.slice(0, 6).forEach(entry => {
+      const row = document.createElement('div');
+      row.className = 'fb-log-item';
+      const meta = document.createElement('span');
+      meta.className = 'fb-meta';
+      meta.textContent = `${entry.at} · ${entry.rating}★ · 输出 v${entry.version}`;
+      row.appendChild(meta);
+      row.appendChild(document.createTextNode(entry.text));
+      list.appendChild(row);
+    });
+  }
 
   function setStatus(state, text) {
     const bar = document.getElementById('statusBar');
@@ -1534,7 +1627,8 @@
 
         updateHistoryTabs();
         setStatus('done', '完成');
-        document.getElementById('iterateBtn').disabled = (currentRating === 0);
+        if (pendingFeedback && pendingFeedback.version !== outputVersion) pendingFeedback = null;
+        updateFeedbackControls();
       } else {
         document.getElementById('outputArea').innerHTML =
           `<div class="empty-state" style="color: var(--red);">${data.error || '解读失败'}</div>`;
@@ -1551,56 +1645,72 @@
     document.getElementById('runBtn').classList.remove('is-loading');
   }
 
-  async function submitFeedback() {
-    const feedback = document.getElementById('feedbackInput').value.trim();
-    if (!feedback || currentRating === 0 || !lastOutput) return;
+  // 动作一：记录反馈（不改动 Prompt）
+  function saveFeedback() {
+    const text = document.getElementById('feedbackInput').value.trim();
+    if (!text || currentRating === 0 || !lastOutput) return;
+    const now = new Date();
+    const at = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+    feedbackLog.unshift({ text: text, rating: currentRating, version: outputVersion, at: at });
+    pendingFeedback = feedbackLog[0];
+    renderFeedbackLog();
+    updateFeedbackControls();
+    setStatus('done', '反馈已记录（Prompt 未改动）');
+  }
 
+  // 动作二：用已记录的反馈生成候选 Prompt 版本
+  async function submitFeedback() {
+    if (!pendingFeedback) return;
+    const feedback = pendingFeedback;
     const btn = document.getElementById('iterateBtn');
     btn.disabled = true;
     btn.classList.add('is-loading');
-    btn.textContent = 'AI 迭代 prompt 中...';
-    setStatus('running', '迭代 prompt...');
-    document.getElementById('diffArea').style.display = 'none';
+    btn.textContent = '生成候选版本中…';
+    setStatus('running', '生成候选 Prompt…');
+    document.getElementById('rerunBtn').style.display = 'none';
 
     try {
       const resp = await fetch('/api/prompt-lab/iterate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          feedback: feedback,
-          rating: currentRating,
+          feedback: feedback.text,
+          rating: feedback.rating,
           last_output: lastOutput,
         }),
       });
       const data = await resp.json();
 
       if (data.ok) {
-        // Update prompt editor
+        // 更新编辑器
         document.getElementById('promptEditor').value = data.new_prompt;
 
-        // Show diff
+        // 展示候选版本改动
         document.getElementById('diffArea').style.display = 'block';
         document.getElementById('diffContent').textContent = data.diff || '无明显差异';
 
-        // Update version label
+        // 版本号：旧版备份为 vN，新版即 v(N+1)
         document.getElementById('versionLabel').textContent = `v${data.version + 1}`;
 
-        setStatus('done', 'Prompt 已更新，重新运行中...');
+        const note = document.getElementById('candidateNote');
+        note.classList.add('is-ready');
+        note.textContent = `候选版本已写入 prompts/ai_interpreter.md，旧版备份在 prompts/versions/ai_interpreter_v${data.version}.md。改动尚未验证，请重新运行解读。`;
+        document.getElementById('rerunBtn').style.display = '';
 
-        // Auto re-run
-        setTimeout(() => runInterpretation(), 500);
+        pendingFeedback = null;   // 这条反馈已用于本候选
+        setStatus('done', '候选 Prompt 已生成（尚未运行）');
       } else {
-        setStatus('idle', '迭代失败');
-        alert(data.error || '迭代失败');
+        setStatus('idle', '候选生成失败');
+        alert(data.error || '候选生成失败');
       }
     } catch (e) {
       setStatus('idle', '网络错误');
       alert('网络错误: ' + e.message);
     }
 
-    btn.disabled = false;
     btn.classList.remove('is-loading');
-    btn.textContent = '提交反馈并自动迭代';
+    btn.textContent = '生成候选 Prompt';
+    updateFeedbackControls();
   }
 
   async function savePrompt(btn) {

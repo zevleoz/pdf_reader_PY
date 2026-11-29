@@ -63,6 +63,9 @@ export default function WorkspaceView({c}: {c: Workspace}) {
   const previewLoaded = c.previewLoaded;
   const previewError = c.previewError;
   const missing = c.missing;
+  const requiredMissing = c.requiredMissing;
+  const optionalMissing = (missing as any[]).filter((item: any) => !item.required);
+  const pendingEdits = Boolean(saving || c.interestDirty || c.scriptDirty || c.meetingDirty);
   const confirmBusy = c.confirmBusy;
   const confirmedError = c.confirmedError;
   const drawerOpen = c.drawerOpen;
@@ -98,12 +101,13 @@ export default function WorkspaceView({c}: {c: Workspace}) {
   const riasecRows = c.riasecRows;
   const scoredCount = c.scoredCount;
   const pendingScoreCount = c.pendingScoreCount;
-  const selectedLabel = c.selectedLabel;
   const zoneClass = c.zoneClass.bind(c);
   const cellItems = c.cellItems.bind(c);
   const cellClick = c.cellClick.bind(c);
   const suggestions = c.suggestions;
   const pendingSuggestionCount = c.pendingSuggestionCount;
+  const selectedRow = (interests as any[]).find((row: any) => row.id === selectedId) || null;
+  const scoreText = (value: any) => (value === null || value === undefined ? '待评' : String(value));
   const conflictRows = c.conflictRows.bind(c);
   const decisionLabel = c.decisionLabel.bind(c);
   const decideSuggestion = c.decideSuggestion.bind(c);
@@ -129,6 +133,40 @@ export default function WorkspaceView({c}: {c: Workspace}) {
   const sendChat = c.sendChat.bind(c);
   const stopChat = c.stopChat.bind(c);
   const $refs = c.$refs;
+  const focusMissing = (selector: string) => {
+    c.$nextTick(() => {
+      const element = document.querySelector<HTMLElement>(selector);
+      if (!element) return;
+      element.scrollIntoView({ block: 'center' });
+      element.focus({ preventScroll: true });
+    });
+  };
+  const goFixMissing = (item: any) => {
+    const key = String(item.key || '');
+    if (key === 'summary') { goStep(2); focusMissing('[data-next-summary-editor]'); return; }
+    if (key === 'meeting') { goStep(2); focusMissing('#ft-transcript-paste'); return; }
+    if (key === 'pending-suggestions') { goStep(2); focusMissing('[data-ft-suggestions]'); return; }
+    if (key === 'projects-stale') { goStep(2); focusMissing('[data-ft-projects]'); return; }
+    const hit = (interests as any[]).find((row: any) => String(row.id) === key);
+    const firstPending = (interests as any[]).find((row: any) =>
+      row.preferenceScore === null || row.preferenceScore === undefined
+      || row.competenceScore === null || row.competenceScore === undefined);
+    const target = hit || (key === 'min-interests' ? (firstPending || (interests as any[])[0]) : null);
+    if (target) {
+      c.selectedId = target.id;
+      goStep(1);
+      focusMissing('[data-ft-score-button="' + target.id + '"]');
+      return;
+    }
+    goStep(key === 'interests' || key === 'eligible-interests' ? 1 : 2);
+  };
+  const missingAction = (item: any) => {
+    if (!canWrite) return null;
+    if (String(item.key) === 'grade') {
+      return <a className="btn btn-sec btn-sm" href={'/app/students/' + encodeURIComponent(code) + '?tab=overview'}>去学生档案</a>;
+    }
+    return <button type="button" className="btn btn-sec btn-sm" onClick={() => { goFixMissing(item); }}>去补充</button>;
+  };
   return (<div data-ft-workspace="" className={classes("ft-page", { 'is-readonly': readOnly })}>
 {loadError && <div role="alert" className="ft-error">{loadError}<button onClick={() => loadSession()}>重试</button></div>}<div className="ft-head">
 <div >
@@ -152,8 +190,8 @@ export default function WorkspaceView({c}: {c: Workspace}) {
 {Boolean(sessionId) && (<div className="ft-bar">
 <div className="ft-steps" role="navigation" aria-label="会谈步骤">
 {stepLabels.map((label: any, index: any) => <Fragment key={index}>
-<button type="button" aria-current={step === index ? 'step' : undefined} className={classes("ft-step", { 'done': step > index })} onClick={($event) => { goStep(index); }}>
-<b >{step > index ? '✓' : (index + 1)}</b>
+<button type="button" aria-current={step === index ? 'step' : undefined} aria-label={step > index ? label + '（已浏览，不代表确认条件已完成）' : label} title={step > index ? '已浏览过此阶段，不代表确认条件已完成' : undefined} className={classes("ft-step", { 'visited': step > index })} onClick={($event) => { goStep(index); }}>
+<b >{index + 1}</b>
 <span >{label}</span>
 </button>
 </Fragment>)}
@@ -190,6 +228,8 @@ export default function WorkspaceView({c}: {c: Workspace}) {
 <div className="ft-panel-head">
 <h2 >Y4 速览</h2>
 <span className="ft-sub">{snapshot ? ('来自 ' + fmtDate(snapshot.reportDate) + ' 的 Y4 报告，打开即有，无需等待 AI') : 'Y4 数据不可用'}</span>
+<span className="ft-spacer"></span>
+<Button type="button" className="btn btn-primary btn-sm" disabled={readOnly} onClick={($event) => { goStep(1); }}>开始会谈 →</Button>
 </div>
 <div className="ft-body">
 {Boolean(snapshot) && (<>
@@ -268,10 +308,6 @@ export default function WorkspaceView({c}: {c: Workspace}) {
 {Boolean(!script.talkingPoints.length) && (<>
 <div className="ft-tipbox">还没有生成。也可以直接开始会谈。</div>
 </>)}
-<div className="ft-actions ft-pad-fab">
-<span className="ft-spacer"></span>
-<Button variant="outline" type="button" className="btn btn-primary" disabled={readOnly} onClick={($event) => { goStep(1); }}>开始会谈 →</Button>
-</div>
 </div>
 </section>
 </div>)}
@@ -314,7 +350,7 @@ export default function WorkspaceView({c}: {c: Workspace}) {
 <div className="ft-score-line">
 <label >喜欢
                         <span className="ft-seg" role="group" aria-label={row.label + " 喜欢"}>
-<button type="button" title="待评" aria-pressed={row.preferenceScore === null || row.preferenceScore === undefined} disabled={readOnly} onClick={($event) => { $event.stopPropagation(); setScore(row, 'preferenceScore', null); }}>–</button>
+<button type="button" data-ft-score-button={row.id} title="待评" aria-pressed={row.preferenceScore === null || row.preferenceScore === undefined} disabled={readOnly} onClick={($event) => { $event.stopPropagation(); setScore(row, 'preferenceScore', null); }}>–</button>
 {[0, 1, 2, 3].map((value: any) => <Fragment key={'p' + value}>
 <button type="button" title={likeLabels[value]} aria-pressed={row.preferenceScore === value} disabled={readOnly} onClick={($event) => { $event.stopPropagation(); setScore(row, 'preferenceScore', value); }}>{value}</button>
 </Fragment>)}
@@ -342,7 +378,14 @@ export default function WorkspaceView({c}: {c: Workspace}) {
 <span className="ft-sub">{scoredCount + ' 项已评分'}</span>
 </div>
 <div className="ft-body">
-<p className="ft-hint" style={{"margin": "0"}}>{selectedLabel ? ('已选中「' + selectedLabel + '」，点格子即可同时打两个分。') : '点左侧一项选中，再点格子同时打分。'}</p>
+<div className="ft-selected" role="status" aria-live="polite">
+{selectedRow ? (<>
+<span className="ft-k">正在评分</span>
+<b className="ft-selected-name">{selectedRow.label}</b>
+<span className="ft-selected-score">{'喜欢 ' + scoreText(selectedRow.preferenceScore)}</span>
+<span className="ft-selected-score">{'擅长 ' + scoreText(selectedRow.competenceScore)}</span>
+</>) : (<span className="ft-hint">尚未选择兴趣。先在左侧点选一项，再点格子打分。</span>)}
+</div>
 <div className="ft-quad" style={{"marginTop": "8px"}}>
 {[3, 2, 1, 0].map((good: any) => <Fragment key={'row' + good}>
 <div style={{"display": "contents"}}>
@@ -378,6 +421,31 @@ export default function WorkspaceView({c}: {c: Workspace}) {
 </div>)}
 
 {Boolean(step === 2) && (<div className="ft-cards">
+<section className="ft-panel" aria-label="会后确认条件">
+<div className="ft-panel-head">
+<h2 >会后确认条件</h2>
+<span className="ft-sub">{previewBusy ? '正在检查…' : (!previewLoaded ? '尚未检查' : (requiredMissing.length ? '尚缺 ' + requiredMissing.length + ' 项' : '必填项已齐全'))}</span>
+<span className="ft-spacer"></span>
+<Button variant="outline" type="button" className="btn btn-sec btn-sm" disabled={!canWrite || previewBusy} onClick={($event) => { refreshPreview(); }}>{previewBusy ? '检查中…' : '重新检查'}</Button>
+</div>
+<div className="ft-body">
+<p className="ft-hint" style={{"margin": "0"}}>至少 3 项已评分兴趣、所有兴趣两项评分完整并写好会谈总结后才能确认。上方阶段编号只表示浏览进度，不代表条件已完成。</p>
+{Boolean(previewError) && (<div className="ft-error">{previewError}</div>)}
+{Boolean(previewLoaded && requiredMissing.length) && (<ul className="ft-gate-list">
+{requiredMissing.map((item: any) => <Fragment key={item.key}>
+<li >
+<span className="ft-gate-bad">待补</span>
+<span >{item.label}</span>
+<span className="ft-spacer"></span>
+{missingAction(item)}
+</li>
+</Fragment>)}
+</ul>)}
+{Boolean(previewLoaded && !requiredMissing.length) && (<p className="ft-hint ft-gate-ok" style={{"margin": "8px 0 0"}}>必填项已齐全，可在「确认报告」生成报告。</p>)}
+{Boolean(!previewLoaded && !previewBusy) && (<p className="ft-hint" style={{"margin": "8px 0 0"}}>点「重新检查」查看还缺哪些输入。</p>)}
+{Boolean(previewLoaded && optionalMissing.length) && (<p className="ft-hint" style={{"margin": "8px 0 0"}}>{'另有 ' + optionalMissing.length + ' 项可选补充，见下方「确认报告」。'}</p>)}
+</div>
+</section>
 <section className="ft-panel">
 <div className="ft-panel-head">
 <h2 >会议转写</h2>
@@ -417,7 +485,7 @@ export default function WorkspaceView({c}: {c: Workspace}) {
 <Button variant="outline" type="button" className="btn btn-sec btn-sm" disabled={readOnly || analyzing || uploadBusy} onClick={($event) => { analyzeTranscript(); }}>重试</Button>
 </div>)}
 {Boolean(suggestionsError) && (<div className="ft-error">{suggestionsError}</div>)}
-{Boolean(suggestions.length) && (<div className="ft-sugg">
+{Boolean(suggestions.length) && (<div className="ft-sugg" data-ft-suggestions="" tabIndex={-1}>
 {suggestions.map((s: any, index: any) => <Fragment key={s.sourceIndex}>
 <div className={classes("ft-sug", { 'conf': s.conflicts.length > 0 })}>
 <b >{s.label}</b>
@@ -467,7 +535,7 @@ export default function WorkspaceView({c}: {c: Workspace}) {
 </div>
 </div>
 </section>
-<section className="ft-panel">
+<section className="ft-panel" data-ft-projects="" tabIndex={-1}>
 <div className="ft-panel-head">
 <h2 >项目建议</h2>
 <span className="ft-sub">可选，点卡片切换是否放进报告</span>
@@ -518,20 +586,37 @@ export default function WorkspaceView({c}: {c: Workspace}) {
 {Boolean(canWrite && (!confirmedReport || needsNewVersion)) && (<div >
 {Boolean(previewBusy) && (<div className="ft-hint">正在检查必填项…</div>)}
 {Boolean(previewError) && (<div className="ft-hint">{previewError}</div>)}
-{Boolean(previewLoaded) && (<ul className="ft-check">
-{missing.map((item: any) => <Fragment key={item.key}>
+{Boolean(previewLoaded) && (<>
+<div className="ft-check-group">
+<div className="ft-check-title">必填项</div>
+{Boolean(requiredMissing.length) && (<ul className="ft-check">
+{requiredMissing.map((item: any) => <Fragment key={item.key}>
 <li >
-<span className={classes('', item.required ? 'bad' : 'ok')}>{item.required ? '!' : '✓'}</span>
+<span className="bad">!</span>
+<span >{item.label}</span>
+<span className="ft-spacer"></span>
+{missingAction(item)}
+</li>
+</Fragment>)}
+</ul>)}
+{Boolean(!requiredMissing.length) && (<p className="ft-hint" style={{"margin": "0"}}>必填项已齐全，可确认报告。</p>)}
+</div>
+{Boolean(optionalMissing.length) && (<details className="ft-check-optional">
+<summary>{'可选补充（' + optionalMissing.length + '）'}</summary>
+<ul className="ft-check">
+{optionalMissing.map((item: any) => <Fragment key={item.key}>
+<li >
+<span className="ok">·</span>
 <span >{item.label}</span>
 </li>
 </Fragment>)}
-{Boolean(previewLoaded && !missing.length) && (<>
-<li ><span className="ok">✓</span><span >必填项已齐全，可确认报告。</span></li>
+</ul>
+</details>)}
 </>)}
-</ul>)}
 <div className="ft-actions ft-pad-fab">
-<Button variant="outline" type="button" className="btn btn-primary" disabled={!confirmReady || confirmBusy} onClick={($event) => { confirmReport(); }}>{confirmBusy ? '生成中…' : (confirmedReport ? '确认并生成新版本' : '确认并生成报告')}</Button>
-{Boolean(!confirmReady) && (<span className="ft-hint">完成必填项后可确认报告。</span>)}
+<Button variant="outline" type="button" className="btn btn-primary" disabled={!confirmReady || confirmBusy || pendingEdits} onClick={($event) => { confirmReport(); }}>{confirmBusy ? '生成中…' : (confirmedReport ? '确认并生成新版本' : '确认并生成报告')}</Button>
+{Boolean(pendingEdits && !confirmBusy) && (<span className="ft-hint">正在保存修改，保存完成后可确认。</span>)}
+{Boolean(!pendingEdits && !confirmReady) && (<span className="ft-hint">完成必填项后可确认报告。</span>)}
 {Boolean(previewError) && (<Button variant="outline" type="button" className="btn btn-ghost btn-sm" onClick={($event) => { refreshPreview(); }}>重试</Button>)}
 </div>
 {Boolean(confirmedError) && (<div className="ft-error">{confirmedError}</div>)}

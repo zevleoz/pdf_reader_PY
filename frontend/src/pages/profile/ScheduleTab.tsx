@@ -150,6 +150,7 @@ export default function ScheduleTab() {
         <Empty>该学生暂无预约</Empty>
       ) : (
         <div className="mt-1">
+          <p className="mt-2 text-[12.5px] text-mute">预约记录与到访状态分开记录：预约先建立，到访状态在到访后更新。</p>
           {body.bookings.map((b) => (
             <div
               key={b.id}
@@ -165,35 +166,44 @@ export default function ScheduleTab() {
                 </b>
                 <span className="text-[13px] text-ink-2">{b.location_name}</span>
                 <span
+                  title="到访状态"
                   className={cn(
                     "border border-line px-1.5 py-0.5 text-[11.5px]",
                     b.status === "cancelled" ? "text-mute" : "text-ink-2",
                   )}
                 >
-                  {STATUS[b.status] || b.status}
+                  到访 {STATUS[b.status] || b.status}
                 </span>
                 <span className="ml-auto text-[12.5px] text-mute">
                   {SOURCE[b.source] || b.source || "家长预约"}
                   {b.requester_name ? " · 经办 " + b.requester_name : b.created_by_name ? " · 经办 " + b.created_by_name : ""}
                 </span>
               </div>
-              <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[13px]">
-                <span className="text-mute">测评师</span>
-                <b className={b.assessor_name ? "" : "text-mute"}>{b.assessor_name || "未分配"}</b>
+              <div className="mt-1.5 grid gap-1 text-[13px] sm:grid-cols-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-mute">测评师</span>
+                  <b className={b.assessor_name ? "" : "text-mute"}>{b.assessor_name || "未分配"}</b>
+                  {b.can_assign && b.status !== "cancelled" ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="border-rule shadow-none"
+                      disabled={busy}
+                      onClick={() => void openCandidates(b)}
+                    >
+                      {b.assessor_id ? "改派" : "分配"}
+                    </Button>
+                  ) : null}
+                </div>
                 {b.can_handoff ? (
-                  <Button size="sm" variant="ghost" className="ml-auto" aria-expanded={handoff === b.id}
-                    onClick={() => setHandoff(handoff === b.id ? null : b.id)}>账号交接</Button>
-                ) : null}
-                {b.can_assign && b.status !== "cancelled" ? (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="border-rule shadow-none"
-                    disabled={busy}
-                    onClick={() => void openCandidates(b)}
-                  >
-                    {b.assessor_id ? "改派" : "分配测评师"}
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-mute">学生账号</span>
+                    <b className={account.exists ? "font-mono" : "text-mute"}>
+                      {account.exists ? account.username : "待生成"}
+                    </b>
+                    <Button size="sm" variant="ghost" className="shadow-none" aria-expanded={handoff === b.id}
+                      onClick={() => setHandoff(handoff === b.id ? null : b.id)}>交接</Button>
+                  </div>
                 ) : null}
               </div>
               {handoff === b.id ? (

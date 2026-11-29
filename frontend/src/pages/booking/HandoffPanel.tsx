@@ -117,10 +117,14 @@ function BookingDetails({ bookingId, onClose, showScheduleLink = true, onAccount
   const canReset = booking.account.exists && booking.status !== "cancelled";
   return (
     <div>
-      <div className="mb-3 flex items-center gap-2">
-        <div>
-          <h3 className="text-[17px] font-bold">预约交接</h3>
-          <p className="mt-0.5 text-[12.5px] text-mute">确认预约信息，把 Y4 账号交给家长</p>
+      <div className="mb-3 flex items-start gap-2">
+        <div className="min-w-0">
+          <h3 className="text-[17px] font-bold">
+            {booking.student_name} · {booking.appointment_slot}
+          </h3>
+          <p className="mt-0.5 text-[12.5px] text-mute">
+            {booking.student_code} · {booking.location_name} · {booking.appointment_date}
+          </p>
         </div>
         {onClose ? (
           <Button variant="ghost" size="sm" className="ml-auto shadow-none" onClick={onClose}>
@@ -130,9 +134,6 @@ function BookingDetails({ bookingId, onClose, showScheduleLink = true, onAccount
       </div>
 
       <div className="mb-3">
-        <Row label="学生" value={<b>{booking.student_name}<small className="ml-2 font-normal text-mute">{booking.student_code}</small></b>} />
-        <Row label="时间" value={booking.appointment_date + " " + booking.appointment_slot} />
-        <Row label="办公室" value={booking.location_name} />
         <Row label="来源" value={booking.source_label + (booking.requester_name ? " · 经办 " + booking.requester_name : "")} />
         <Row label="测评师" value={booking.assessor_name || <span className="text-mute">未分配</span>} />
       </div>

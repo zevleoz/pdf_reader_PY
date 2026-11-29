@@ -10,7 +10,6 @@ import { cn } from "@/lib/utils";
 import {
   Chip,
   DIMS,
-  Empty,
   fieldClass,
   levelTone,
   Loading,
@@ -612,7 +611,7 @@ function StudentView({ reportId, model, writable, onChanged }: {
 }
 
 export default function SixAmTab() {
-  const { data, cache, refreshProgress, refreshPage, notify } = useProfile();
+  const { data, cache, refreshProgress, refreshPage, notify, setTab } = useProfile();
   const sa = useSixAm();
   const { six } = sa;
   const writable = data.permissions.can_write;
@@ -621,6 +620,7 @@ export default function SixAmTab() {
 
   if (!six) {
     const rid = data.latest_report?.id;
+    const roundDate = data.latest_report?.report_date || "";
     async function generate() {
       if (!rid) return;
       setGenBusy(true);
@@ -637,14 +637,31 @@ export default function SixAmTab() {
     }
     return (
       <div>
-        <Empty>暂无 6AM 档案</Empty>
-        <div className="text-center">
-          {writable && rid ? (
-            <Button disabled={genBusy} onClick={() => void generate()}>
-              生成
-            </Button>
-          ) : null}
-        </div>
+        {rid ? (
+          <p className="mb-2 text-sm text-mute">
+            {"来源　Y4 测评 " + (roundDate || "日期未记录") + "（报告 #" + rid + "，使用最新一轮）"}
+          </p>
+        ) : (
+          <div className="mb-2 border border-line bg-sunk px-3.5 py-3 text-sm">
+            <b className="block">缺少 Y4 报告，暂时无法生成 6AM 档案</b>
+            <p className="mt-1 text-mute">6AM 档案由 Y4 报告的指标生成。先完成 Y4 测评并生成报告，再回到这里。</p>
+            <div className="mt-2">
+              <Button variant="outline" size="sm" onClick={() => setTab("y4")}>
+                前往 Y4 画像
+              </Button>
+            </div>
+          </div>
+        )}
+        <p className="border-t border-line py-8 text-center text-mute">暂无 6AM 档案</p>
+        {rid ? (
+          <div className="text-center">
+            {writable ? (
+              <Button disabled={genBusy} onClick={() => void generate()}>
+                {genBusy ? "正在生成…" : "生成 6AM 档案"}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
     );
   }

@@ -16,7 +16,10 @@ export type Assignment = {
   status: string;
   source: string;
   reason: string;
+  delivery: string;
   created_at: string | null;
+  confirmed_at: string | null;
+  expires_at: string | null;
   submitted_at: string | null;
   answers: Record<string, unknown> | null;
   scores: ScoreSet | null;
@@ -28,6 +31,7 @@ type PackageResp = {
   student_name?: string;
   student_code?: string;
   questionnaire_title?: string;
+  delivery?: string;
   account?: { username: string } | null;
   login_url?: string;
   note?: string;
@@ -48,6 +52,26 @@ const DELIVERIES: { key: string; label: string; desc: string }[] = [
   { key: "both", label: "两者都发", desc: "链接与账号同时生成" },
 ];
 
+const DELIVERY_NAME: Record<string, string> = { account: "学生账号", link: "在线链接", both: "链接与账号" };
+function deliveryName(d: string | undefined): string {
+  return DELIVERY_NAME[d || ""] || "—";
+}
+
+/** 分发渠道、发送时间与最新作答状态放在同一行（只读账号也显示，不含答案内容）。 */
+function distributionLine(a: Assignment): string {
+  const parts: string[] = [];
+  if (a.delivery) parts.push("分发 " + deliveryName(a.delivery));
+  if (a.confirmed_at) parts.push(fmtDate(a.confirmed_at).slice(0, 16) + " 发送");
+  if ((a.status === "sent" || a.status === "expired") && a.expires_at) {
+    parts.push("链接 " + fmtDate(a.expires_at).slice(0, 10) + " 到期");
+  }
+  if (a.status === "sent") parts.push("等待学生提交");
+  if (a.status === "submitted" && a.submitted_at) parts.push("提交于 " + fmtDate(a.submitted_at).slice(0, 16));
+  if (a.status === "expired") parts.push("学生未提交");
+  if (!parts.length) return a.status === "pending" ? "确认分发后生成学生账号或作答链接" : "";
+  return parts.join(" · ");
+}
+
 type Pkg = { title: string; text: string; note: string };
 
 export default function QuestionnaireTab() {
@@ -64,18 +88,24 @@ export default function QuestionnaireTab() {
   const [confirmFor, setConfirmFor] = React.useState<Assignment | null>(null);
   const [delivery, setDelivery] = React.useState("account");
 
-  async function showPackage(aid: number) {
+  async function showPackage(a: Assignment) {
     try {
-      const d = await getJSON<PackageResp>("/api/questionnaires/assignments/" + aid + "/package");
+      const d = await getJSON<PackageResp>("/api/questionnaires/assignments/" + a.id + "/package");
       if (!d.ok) throw new Error("操作失败");
+      const lines = [
+        "学生：" + data.student.name + "（" + data.student.code + "）",
+        "问卷：" + a.questionnaire_title,
+        "分发方式：" + deliveryName(a.delivery || d.delivery),
+        "发送时间：" + (a.confirmed_at ? fmtDate(a.confirmed_at) : "—"),
+        "作答状态：" + (a.status === "submitted" ? "已提交" : a.status === "sent" ? "等待学生提交" : Q_LABEL[a.status] || a.status),
+      ];
+      if (a.expires_at) lines.push("链接有效期至：" + fmtDate(a.expires_at));
+      if (d.account) lines.push("学生账号：" + d.account.username);
+      if (d.login_url) lines.push("登录地址：" + d.login_url);
       setPkg({
-        title: "分发信息",
-        text:
-          "学生：" + (d.student_name || "") + "（" + (d.student_code || "—") + "）\n" +
-          "问卷：" + (d.questionnaire_title || "") + "\n" +
-          (d.account ? "账号：" + d.account.username + "\n" : "") +
-          "登录地址：" + d.login_url,
-        note: d.note || "链接仅本次显示，关闭后无法再次查看",
+        title: "分发记录 · " + data.student.name + " · " + a.questionnaire_title,
+        text: lines.join("\n"),
+        note: d.note || "链接与初始密码仅本次显示，关闭后无法再次查看",
       });
     } catch (e) {
       notify(errorText(e), "error");
@@ -252,19 +282,22 @@ export default function QuestionnaireTab() {
                               </Button>
                             </>
                           ) : null}
-                          {a.status === "sent" ? (
-                            <Button variant="outline" size="sm" onClick={() => showPackage(a.id)}>
-                              分发信息
+                          {a.status === "sent" || a.status === "submitted" ? (
+                            <Button variant="outline" size="sm" onClick={() => void showPackage(a)}>
+                              查看分发记录
                             </Button>
                           ) : null}
                           {a.status === "expired" ? (
-                            <Button variant="outline" size="sm" onClick={() => reissue(a.id)}>
+                            <Button variant="outline" size="sm" onClick={() => void reissue(a.id)}>
                               重新生成链接
                             </Button>
                           ) : null}
                         </span>
                       ) : null}
                     </div>
+                    {distributionLine(a) ? (
+                      <p className="mt-1 text-[12.5px] text-mute">{distributionLine(a)}</p>
+                    ) : null}
                     {summary.length > 0 ? (
                       <p className="mt-1 text-[13.5px] text-ink-2">
                         {summary.map((x, i) => (
@@ -312,10 +345,11 @@ export default function QuestionnaireTab() {
       <Dialog open={confirmFor !== null} onOpenChange={(open) => (open ? null : setConfirmFor(null))}>
         <DialogContent className="sm:rounded-none shadow-none">
           <DialogHeader>
-            <DialogTitle>确认分发</DialogTitle>
+            <DialogTitle>{"确认分发 · " + (confirmFor?.questionnaire_title || "")}</DialogTitle>
           </DialogHeader>
           <div className="text-sm">
             <b>{confirmFor?.questionnaire_title}</b>
+            <span className="ml-2 text-mute">发给 {data.student.name}（{data.student.code}）</span>
           </div>
           <div className="grid gap-2" role="radiogroup" aria-label="分发方式">
             {DELIVERIES.map((d) => (

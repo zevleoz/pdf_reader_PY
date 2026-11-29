@@ -66,10 +66,10 @@ def test_student_list_renders_status_and_action(client, qdb):
     assert "未开始" in html
     assert "进行中 · ②" in html
     assert "已完成 · v2" in html
-    assert "需先完成 Y4" in html
+    assert '<span class="badge badge-warn">缺少 Y4</span>' in html
 
     assert ">开始</button>" in html
-    assert ">继续</a>" in html
+    assert ">继续会谈</a>" in html
     assert ">查看</a>" in html
     assert 'href="/app/students/Y4-9303?tab=y4&amp;sources=1"' in html
     assert f'href="/app/first-touch/students/{students["in_progress"]}"' in html
@@ -138,7 +138,7 @@ def test_start_creates_session_and_opens_workspace(client, qdb):
 
     html = client.get("/first-touch").get_data(as_text=True)
     assert "进行中 · ①" in html
-    assert ">继续</a>" in html
+    assert ">继续会谈</a>" in html
     assert client.get(
         f"/first-touch/students/{qdb.student_id}").status_code == 200
 

@@ -80,3 +80,46 @@ assert.equal(confirmations,1);
 assert.equal(H.location.search,'?student_id=1&report_id=101');
 window.confirm=()=>true;
 console.log('PASS auto-filled metadata stays clean; edited transcript warns and cancellation preserves selection');
+
+// Legacy /transcript?name=&grade= prefill: standalone draft keeps the case context it was opened with.
+reset('?name=虚构丙&grade=高二'); await settle();
+let prefill = nodes(H.tree).filter(n => n.type === 'input').slice(1, 4).map(n => n.props.value);
+assert.deepEqual(prefill, ['虚构丙', '高二', '']);
+assert.ok(label(H.tree).includes('独立草稿 · 仅导出'));
+assert.ok(label(H.tree).includes('生成结果仅为独立草稿'));
+await input('minutes-source', '虚构逐字稿'.repeat(20));
+await click('生成纪要');
+const standalone = H.calls.find(c => c.url === '/api/transcript').body;
+assert.equal(standalone.student_name, '虚构丙');
+assert.equal(standalone.student_grade, '高二');
+assert.ok(!('student_id' in standalone));
+console.log('PASS name/grade params prefill an unlinked draft and are submitted');
+
+// The destination banner must name the record the editor is pinned to.
+reset('?student_id=1&report_id=101#m11'); await settle();
+assert.ok(label(H.tree).includes('学生档案 · 虚构甲'));
+assert.ok(label(H.tree).includes('报告轮次 #101'));
+assert.ok(label(H.tree).includes('生成结果将保存到：学生档案 · 虚构甲 · 报告轮次 #101'));
+console.log('PASS case-linked destination and report round are pinned above the editor');
+
+// Two standalone drafts opened with different names must not share saved text.
+reset('?name=虚构甲&grade=高一'); await settle();
+await input('minutes-source', '甲的独立草稿');
+const savedDraft = new Map(storage);
+reset('?name=虚构乙&grade=高一'); for (const [k, v] of savedDraft) storage.set(k, v); await settle();
+assert.equal(nodes(H.tree).find(n => n.props?.id === 'minutes-source').props.value, '');
+reset('?name=虚构甲&grade=高一'); for (const [k, v] of savedDraft) storage.set(k, v); await settle();
+assert.equal(nodes(H.tree).find(n => n.props?.id === 'minutes-source').props.value, '甲的独立草稿');
+console.log('PASS named standalone drafts keep separate storage');
+
+// Same-name students stay distinguishable by id/code in the destination banner.
+reset();
+H.override = (m, u) => u === '/api/students' ? Promise.resolve({ students: [{ id: 1, name: '虚构甲', student_code: 'FAKE-1' }, { id: 3, name: '虚构甲', student_code: 'FAKE-3' }] }) : undefined;
+await settle();
+const pickSameName = nodes(H.tree).filter(n => n.type === 'select')[0];
+pickSameName.props.onChange({ target: { value: '3' } });
+await settle();
+assert.ok(label(H.tree).includes('学生档案 · 虚构甲'));
+const banner = nodes(H.tree).find(n => n.props?.['aria-label'] === '保存位置');
+assert.deepEqual(nodes(banner).filter(n => n.type === 'span' && /^FAKE-/.test(label(n))).map(label), ['FAKE-3']);
+console.log('PASS same-name students remain distinguishable by code');

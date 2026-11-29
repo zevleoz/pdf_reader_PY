@@ -307,6 +307,7 @@
         <div class="page-title">解读会纪要</div>
         <div class="page-sub">上传解读会逐字稿，AI 将根据会议内容自动生成结构化的专业会议记录。</div>
       </div>
+      <a class="btn btn-sm btn-secondary" id="openWorkspace" href="/app/minutes" style="margin-left:auto">进入纪要工作区 →</a>
     </div>
 
     <div class="hint">
@@ -433,6 +434,16 @@
     const urlParams = new URLSearchParams(window.location.search);
     let LINKED_STUDENT_ID = urlParams.get('student_id') ? parseInt(urlParams.get('student_id')) : null;
     const LINKED_REPORT_ID  = urlParams.get('report_id')  ? parseInt(urlParams.get('report_id'))  : null;
+
+    // 旧页保留为兼容入口；把当前学生/报告带进新的纪要工作区，避免上下文丢失。
+    (function () {
+      const link = document.getElementById('openWorkspace');
+      if (!link) return;
+      const p = new URLSearchParams();
+      if (LINKED_STUDENT_ID) p.set('student_id', LINKED_STUDENT_ID);
+      if (LINKED_REPORT_ID) p.set('report_id', LINKED_REPORT_ID);
+      link.href = '/app/minutes' + (p.toString() ? '?' + p.toString() : '');
+    })();
 
     // Session key with suffix
     const SESSION_KEY = 'y4_transcript_state' + (LINKED_STUDENT_ID ? ('_s' + LINKED_STUDENT_ID) : '');

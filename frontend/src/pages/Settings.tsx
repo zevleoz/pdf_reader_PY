@@ -91,7 +91,7 @@ export default function Settings() {
 
   return (
     <div>
-      <PageHeader title="个人设置" sub="查看当前登录账号并修改登录密码。" />
+      <PageHeader title="个人设置" sub="查看当前登录账号，并修改登录密码。" />
 
       {profileState.status === "loading" ? (
         <p className="text-mute">正在载入账号信息…</p>
@@ -105,78 +105,92 @@ export default function Settings() {
       ) : null}
 
       {profile ? (
-        <section className="max-w-[560px] border-t-2 border-rule pt-[9px]" aria-labelledby="settings-account-title">
-          <h2 id="settings-account-title" className="mb-2.5 text-sm font-bold">
-            账号与密码
-          </h2>
-          <form className="space-y-3" onSubmit={(event) => void submit(event)}>
-            <div className="grid gap-1.5">
-              <Label htmlFor="set-username">登录名</Label>
-              <Input id="set-username" value={profile.username} readOnly disabled autoComplete="username" />
-              <p className="text-xs text-mute">
-                当前身份：{profile.role_label}。登录名不可在此修改。
+        <>
+          <section className="max-w-[560px] border-t-2 border-rule pt-[9px]" aria-labelledby="settings-account-title">
+            <h2 id="settings-account-title" className="mb-2.5 text-sm font-bold">
+              当前账号
+            </h2>
+            <dl className="grid gap-1.5 text-sm">
+              <div className="flex gap-3">
+                <dt className="w-16 shrink-0 text-mute">登录名</dt>
+                <dd className="font-mono">{profile.username}</dd>
+              </div>
+              <div className="flex gap-3">
+                <dt className="w-16 shrink-0 text-mute">身份</dt>
+                <dd>{profile.role_label}</dd>
+              </div>
+            </dl>
+            <p className="mt-2 text-xs text-mute">登录名与身份由管理员维护，不在此修改。</p>
+          </section>
+
+          <section
+            className="mt-7 max-w-[560px] border-t-2 border-rule pt-[9px]"
+            aria-labelledby="settings-password-title"
+          >
+            <h2 id="settings-password-title" className="mb-2.5 text-sm font-bold">
+              修改密码
+            </h2>
+            <form className="space-y-3" onSubmit={(event) => void submit(event)}>
+              <div className="grid gap-1.5">
+                <Label htmlFor="set-current">当前密码</Label>
+                <Input
+                  id="set-current"
+                  type="password"
+                  value={current}
+                  autoComplete="current-password"
+                  placeholder="当前密码"
+                  disabled={busy}
+                  onChange={(event) => setCurrent(event.target.value)}
+                />
+              </div>
+
+              <div className="grid gap-1.5">
+                <Label htmlFor="set-new">新密码</Label>
+                <Input
+                  id="set-new"
+                  type="password"
+                  value={next}
+                  autoComplete="new-password"
+                  placeholder="新密码"
+                  disabled={busy}
+                  onChange={(event) => setNext(event.target.value)}
+                />
+              </div>
+
+              <div className="grid gap-1.5">
+                <Label htmlFor="set-confirm">确认新密码</Label>
+                <Input
+                  id="set-confirm"
+                  type="password"
+                  value={confirm}
+                  autoComplete="new-password"
+                  placeholder="再次输入新密码"
+                  disabled={busy}
+                  onChange={(event) => setConfirm(event.target.value)}
+                />
+              </div>
+
+              <Button type="submit" className="w-full" disabled={busy}>
+                {busy ? "正在更新…" : "更新密码"}
+              </Button>
+
+              {error ? (
+                <p role="status" className="text-sm text-attention">
+                  {error}
+                </p>
+              ) : null}
+              {notice ? (
+                <p role="status" className="text-sm text-s0">
+                  {notice}
+                </p>
+              ) : null}
+
+              <p className="text-xs leading-relaxed text-mute">
+                修改成功后当前登录状态保持有效，下次登录请使用新密码。密码只提交给服务端校验，不会保存在浏览器中。
               </p>
-            </div>
-
-            <div className="grid gap-1.5">
-              <Label htmlFor="set-current">当前密码</Label>
-              <Input
-                id="set-current"
-                type="password"
-                value={current}
-                autoComplete="current-password"
-                placeholder="当前密码"
-                disabled={busy}
-                onChange={(event) => setCurrent(event.target.value)}
-              />
-            </div>
-
-            <div className="grid gap-1.5">
-              <Label htmlFor="set-new">新密码</Label>
-              <Input
-                id="set-new"
-                type="password"
-                value={next}
-                autoComplete="new-password"
-                placeholder="新密码"
-                disabled={busy}
-                onChange={(event) => setNext(event.target.value)}
-              />
-            </div>
-
-            <div className="grid gap-1.5">
-              <Label htmlFor="set-confirm">确认新密码</Label>
-              <Input
-                id="set-confirm"
-                type="password"
-                value={confirm}
-                autoComplete="new-password"
-                placeholder="再次输入新密码"
-                disabled={busy}
-                onChange={(event) => setConfirm(event.target.value)}
-              />
-            </div>
-
-            <Button type="submit" className="w-full" disabled={busy}>
-              {busy ? "保存中…" : "保存"}
-            </Button>
-
-            {error ? (
-              <p role="status" className="text-sm text-attention">
-                {error}
-              </p>
-            ) : null}
-            {notice ? (
-              <p role="status" className="text-sm text-s0">
-                {notice}
-              </p>
-            ) : null}
-
-            <p className="text-xs leading-relaxed text-mute">
-              修改成功后当前登录状态保持有效，下次登录请使用新密码。密码只提交给服务端校验，不会保存在浏览器中。
-            </p>
-          </form>
-        </section>
+            </form>
+          </section>
+        </>
       ) : null}
     </div>
   );

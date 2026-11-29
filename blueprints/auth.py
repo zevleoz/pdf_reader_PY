@@ -20,16 +20,26 @@ def login_page():
 
 
 def _platform_cards() -> list:
-    """选择平台的卡片：Profiling 恒有，M1 按账号权限，E4 按环境变量。"""
+    """选择平台的卡片：Profiling 恒有，M1 按账号权限，E4 按环境变量。
+
+    ``entry`` 说明点进去会到哪个页面（工作台 / 学生档案 / 前台交接），
+    避免只看到产品名再读一段能力清单猜落点。
+    """
     from blueprints.m1 import M1_PARTS
 
+    role = session.get("role")
+    if role == "front":
+        href, desc, entry = "/app/handoff", "今日预约与交接", "进入前台交接"
+    elif role == "viewer":
+        href, desc, entry = "/app/students", "学生档案与预约记录", "进入学生档案"
+    else:
+        href, desc, entry = "/app/workbench", "工作台、预约与学生档案", "进入研究院工作台"
     cards = [{
         "key": "profiling",
         "title": "PY Family Institute",
-        "desc": "预约、Y4 报告、解读会、补充问卷、First Touch、6AM",
-        "href": ("/app/handoff" if session.get("role") == "front"
-                 else "/app/students" if session.get("role") == "viewer"
-                 else "/app/workbench"),
+        "desc": desc,
+        "entry": entry,
+        "href": href,
         "blank": False,
     }]
     if session.get("role") == "front":
@@ -40,6 +50,7 @@ def _platform_cards() -> list:
             "key": "m1",
             "title": "心有灵析",
             "desc": f"First Meeting：{labels}",
+            "entry": "进入心有灵析",
             "href": "/m1",
             "blank": False,
         })
@@ -49,6 +60,7 @@ def _platform_cards() -> list:
             "key": "e4",
             "title": "E4",
             "desc": "独立平台，有自己的账号和数据库",
+            "entry": "在新标签打开",
             "href": e4_url,
             "blank": True,
         })

@@ -607,7 +607,7 @@
             </div>
             <span class="spacer"></span>
             <div style="display:flex; gap:8px">
-              <a class="btn btn-sm btn-sec" :href="'/tools/transcript?student_id=' + id + '#m' + m.id" target="_blank">前往</a>
+              <a class="btn btn-sm btn-sec" :href="'/app/minutes?student_id=' + id + '#m' + m.id" target="_blank">前往</a>
               <button type="button" class="btn btn-sm btn-sec" @click="toggle('min', m.id)"
                       x-text="openMinutes[m.id] ? '收起' : '查看'"></button>
             </div>

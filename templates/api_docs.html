@@ -209,6 +209,7 @@
     <div class="toc-title">目录</div>
     <ol>
       <li><a href="#overview">概述</a></li>
+      <li><a href="#examples">快速开始</a></li>
       <li><a href="#auth">认证方式</a></li>
       <li><a href="#rate-limit">速率限制</a></li>
       <li><a href="#cors">跨域 (CORS)</a></li>
@@ -225,7 +226,6 @@
       <li><a href="#key-mgmt">密钥保管与轮换</a></li>
       <li><a href="#retry">重试与幂等</a></li>
       <li><a href="#changelog">Changelog</a></li>
-      <li><a href="#examples">快速开始</a></li>
     </ol>
   </div>
 
@@ -237,6 +237,109 @@
     <br />该地址经 Cloudflare Tunnel 提供，自 2026-09-26 起取代旧直连 IP / 旧域名。请勿再使用任何占位符或旧 IP，必须使用上述真实地址。
   </div>
   <p>共提供 8 个端点：1 个无需鉴权的健康检查 + 7 个需 API Key 的数据端点。</p>
+
+  <!-- Code Examples -->
+  <h2 id="examples">快速开始</h2>
+
+  <div class="tabs">
+    <div class="tab-buttons">
+      <button class="tab-btn active" onclick="switchTab(this, 'tab-curl')">cURL</button>
+      <button class="tab-btn" onclick="switchTab(this, 'tab-js')">JavaScript</button>
+      <button class="tab-btn" onclick="switchTab(this, 'tab-py')">Python</button>
+    </div>
+
+    <div id="tab-curl" class="tab-content active">
+<pre><code><span class="code-comment"># 健康检查（无需 Key）</span>
+curl -i https://report.p4learning-ark.app/api/v1/health
+
+<span class="code-comment"># 获取学生列表</span>
+curl -H "Authorization: Bearer YOUR_API_KEY" \
+     https://report.p4learning-ark.app/api/v1/students
+
+<span class="code-comment"># 下载 Y4 JSON</span>
+curl -H "Authorization: Bearer YOUR_API_KEY" \
+     https://report.p4learning-ark.app/api/v1/reports/42/y4-json
+
+<span class="code-comment"># 下载 Y4 Markdown（含原始数据）</span>
+curl -H "Authorization: Bearer YOUR_API_KEY" \
+     -o Y4报告.md \
+     "https://report.p4learning-ark.app/api/v1/reports/42/y4-md?include_raw=1"
+
+<span class="code-comment"># 下载 PDF</span>
+curl -H "Authorization: Bearer YOUR_API_KEY" \
+     -o report.pdf \
+     https://report.p4learning-ark.app/api/v1/reports/42/pdf
+
+<span class="code-comment"># 生成 E4 协议（响应较慢，建议设超时 ≥120s）</span>
+curl -H "Authorization: Bearer YOUR_API_KEY" \
+     --max-time 120 \
+     -o E4协议.md \
+     https://report.p4learning-ark.app/api/v1/reports/42/e4-protocol</code></pre>
+    </div>
+
+    <div id="tab-js" class="tab-content">
+<pre><code>const API_KEY = 'YOUR_API_KEY'; <span class="code-comment">// 仅在服务端使用，勿暴露到前端</span>
+const BASE = 'https://report.p4learning-ark.app/api/v1';
+
+const headers = { 'Authorization': `Bearer ${API_KEY}` };
+
+<span class="code-comment">// 获取学生列表</span>
+const res = await fetch(`${BASE}/students`, { headers });
+const { students } = await res.json();
+
+<span class="code-comment">// 下载 Y4 JSON</span>
+const jsonRes = await fetch(`${BASE}/reports/42/y4-json`, { headers });
+const { json: y4Data } = await jsonRes.json();
+console.log(y4Data.dimensions);
+
+<span class="code-comment">// 下载 Y4 Markdown</span>
+const mdRes = await fetch(`${BASE}/reports/42/y4-md?include_raw=1`, { headers });
+const mdText = await mdRes.text();
+
+<span class="code-comment">// 下载 PDF（建议用 Blob 触发下载）</span>
+const pdfRes = await fetch(`${BASE}/reports/42/pdf`, { headers });
+const blob = await pdfRes.blob();
+const url = URL.createObjectURL(blob);
+const a = document.createElement('a');
+a.href = url; a.download = 'Y4报告.pdf'; a.click();</code></pre>
+    </div>
+
+    <div id="tab-py" class="tab-content">
+<pre><code>import requests
+
+API_KEY = 'YOUR_API_KEY'
+BASE = 'https://report.p4learning-ark.app/api/v1'
+headers = {'Authorization': f'Bearer {API_KEY}'}
+
+<span class="code-comment"># 健康检查（无需 Key）</span>
+r = requests.get(f'{BASE}/health', timeout=30)
+print(r.json())
+
+<span class="code-comment"># 获取学生列表</span>
+r = requests.get(f'{BASE}/students', headers=headers, timeout=30)
+students = r.json()['students']
+
+<span class="code-comment"># 下载 Y4 JSON</span>
+r = requests.get(f'{BASE}/reports/42/y4-json', headers=headers, timeout=30)
+y4_data = r.json()['json']
+
+<span class="code-comment"># 下载 Y4 Markdown</span>
+r = requests.get(f'{BASE}/reports/42/y4-md?include_raw=1', headers=headers, timeout=30)
+with open('Y4报告.md', 'wb') as f:
+    f.write(r.content)
+
+<span class="code-comment"># 下载 PDF</span>
+r = requests.get(f'{BASE}/reports/42/pdf', headers=headers, timeout=30)
+with open('Y4报告.pdf', 'wb') as f:
+    f.write(r.content)
+
+<span class="code-comment"># 生成 E4 协议（响应较慢，设超时 120s）</span>
+r = requests.get(f'{BASE}/reports/42/e4-protocol', headers=headers, timeout=120)
+print(r.headers.get('X-Cache'))  <span class="code-comment"># HIT 或 MISS</span>
+with open('E4协议.md', 'wb') as f:
+    f.write(r.content)</code></pre>
+    </div>
+  </div>
 
   <!-- Auth -->
   <h2 id="auth">认证方式</h2>
@@ -586,109 +689,6 @@ curl -i -H "Authorization: Bearer YOUR_API_KEY" \
     <tr><th>日期</th><th>变更</th></tr>
     <tr><td>2026-09-28</td><td>新增 <code>GET /api/v1/health</code> 健康检查端点（无需鉴权）；统一结构化错误信封 <code>&#123;ok:false,code,error&#125;</code>；新增路径/查询参数校验（<code>student_id</code> / <code>report_id</code> / <code>include_raw</code>）；E4 协议端点新增缓存与 <code>X-Cache: HIT/MISS</code> 响应头；文档写明真实生产 Base URL；新增迁移与连通性排查、密钥保管与轮换、重试与幂等章节；旧直连 IP 服务器迁移至 Cloudflare Tunnel 域名。</td></tr>
   </table>
-
-  <!-- Code Examples -->
-  <h2 id="examples">快速开始</h2>
-
-  <div class="tabs">
-    <div class="tab-buttons">
-      <button class="tab-btn active" onclick="switchTab(this, 'tab-curl')">cURL</button>
-      <button class="tab-btn" onclick="switchTab(this, 'tab-js')">JavaScript</button>
-      <button class="tab-btn" onclick="switchTab(this, 'tab-py')">Python</button>
-    </div>
-
-    <div id="tab-curl" class="tab-content active">
-<pre><code><span class="code-comment"># 健康检查（无需 Key）</span>
-curl -i https://report.p4learning-ark.app/api/v1/health
-
-<span class="code-comment"># 获取学生列表</span>
-curl -H "Authorization: Bearer YOUR_API_KEY" \
-     https://report.p4learning-ark.app/api/v1/students
-
-<span class="code-comment"># 下载 Y4 JSON</span>
-curl -H "Authorization: Bearer YOUR_API_KEY" \
-     https://report.p4learning-ark.app/api/v1/reports/42/y4-json
-
-<span class="code-comment"># 下载 Y4 Markdown（含原始数据）</span>
-curl -H "Authorization: Bearer YOUR_API_KEY" \
-     -o Y4报告.md \
-     "https://report.p4learning-ark.app/api/v1/reports/42/y4-md?include_raw=1"
-
-<span class="code-comment"># 下载 PDF</span>
-curl -H "Authorization: Bearer YOUR_API_KEY" \
-     -o report.pdf \
-     https://report.p4learning-ark.app/api/v1/reports/42/pdf
-
-<span class="code-comment"># 生成 E4 协议（响应较慢，建议设超时 ≥120s）</span>
-curl -H "Authorization: Bearer YOUR_API_KEY" \
-     --max-time 120 \
-     -o E4协议.md \
-     https://report.p4learning-ark.app/api/v1/reports/42/e4-protocol</code></pre>
-    </div>
-
-    <div id="tab-js" class="tab-content">
-<pre><code>const API_KEY = 'YOUR_API_KEY'; <span class="code-comment">// 仅在服务端使用，勿暴露到前端</span>
-const BASE = 'https://report.p4learning-ark.app/api/v1';
-
-const headers = { 'Authorization': `Bearer ${API_KEY}` };
-
-<span class="code-comment">// 获取学生列表</span>
-const res = await fetch(`${BASE}/students`, { headers });
-const { students } = await res.json();
-
-<span class="code-comment">// 下载 Y4 JSON</span>
-const jsonRes = await fetch(`${BASE}/reports/42/y4-json`, { headers });
-const { json: y4Data } = await jsonRes.json();
-console.log(y4Data.dimensions);
-
-<span class="code-comment">// 下载 Y4 Markdown</span>
-const mdRes = await fetch(`${BASE}/reports/42/y4-md?include_raw=1`, { headers });
-const mdText = await mdRes.text();
-
-<span class="code-comment">// 下载 PDF（建议用 Blob 触发下载）</span>
-const pdfRes = await fetch(`${BASE}/reports/42/pdf`, { headers });
-const blob = await pdfRes.blob();
-const url = URL.createObjectURL(blob);
-const a = document.createElement('a');
-a.href = url; a.download = 'Y4报告.pdf'; a.click();</code></pre>
-    </div>
-
-    <div id="tab-py" class="tab-content">
-<pre><code>import requests
-
-API_KEY = 'YOUR_API_KEY'
-BASE = 'https://report.p4learning-ark.app/api/v1'
-headers = {'Authorization': f'Bearer {API_KEY}'}
-
-<span class="code-comment"># 健康检查（无需 Key）</span>
-r = requests.get(f'{BASE}/health', timeout=30)
-print(r.json())
-
-<span class="code-comment"># 获取学生列表</span>
-r = requests.get(f'{BASE}/students', headers=headers, timeout=30)
-students = r.json()['students']
-
-<span class="code-comment"># 下载 Y4 JSON</span>
-r = requests.get(f'{BASE}/reports/42/y4-json', headers=headers, timeout=30)
-y4_data = r.json()['json']
-
-<span class="code-comment"># 下载 Y4 Markdown</span>
-r = requests.get(f'{BASE}/reports/42/y4-md?include_raw=1', headers=headers, timeout=30)
-with open('Y4报告.md', 'wb') as f:
-    f.write(r.content)
-
-<span class="code-comment"># 下载 PDF</span>
-r = requests.get(f'{BASE}/reports/42/pdf', headers=headers, timeout=30)
-with open('Y4报告.pdf', 'wb') as f:
-    f.write(r.content)
-
-<span class="code-comment"># 生成 E4 协议（响应较慢，设超时 120s）</span>
-r = requests.get(f'{BASE}/reports/42/e4-protocol', headers=headers, timeout=120)
-print(r.headers.get('X-Cache'))  <span class="code-comment"># HIT 或 MISS</span>
-with open('E4协议.md', 'wb') as f:
-    f.write(r.content)</code></pre>
-    </div>
-  </div>
 
 </div>
 

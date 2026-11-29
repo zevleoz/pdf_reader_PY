@@ -8,7 +8,7 @@ import PageHeader from "@/shell/PageHeader";
 import HandoffPanel, { type HandoffBooking } from "./booking/HandoffPanel";
 
 type Row = Pick<HandoffBooking, "id" | "student_name" | "student_code" | "appointment_slot" |
-  "status" | "source_label" | "assessor_name" | "account">;
+  "status" | "source_label" | "assessor_name" | "location_name" | "account">;
 
 const STATUS: Record<string, string> = {
   pending: "待到访",
@@ -72,13 +72,13 @@ export default function Handoff() {
               <span className="min-w-0">
                 <b className="block truncate text-[14.5px]">{r.student_name}</b>
                 <small className="block truncate text-[12px] text-mute">
-                  {r.student_code} · {r.source_label}
+                  {r.student_code} · {r.location_name} · {r.source_label}
                   {r.assessor_name ? " · " + r.assessor_name : " · 未分配测评师"}
                 </small>
               </span>
               <span className="flex flex-col items-end gap-1 text-[11.5px] text-mute">
-                <span>{STATUS[r.status] || r.status}</span>
-                <span>{r.account?.exists ? "已开户" : "待开户"}</span>
+                <span>到访 {STATUS[r.status] || r.status}</span>
+                <span>{r.account?.exists ? "账号已开通" : "账号未开通"}</span>
               </span>
             </button>
           ))}

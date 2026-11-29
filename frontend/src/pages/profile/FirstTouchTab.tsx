@@ -12,11 +12,12 @@ export default function FirstTouchTab() {
   const ft = data.first_touch;
   const canWrite = data.permissions.can_write;
   const status = ft.status || "not_started";
+  const reports = ft.reports || [];
 
   let label = "未开始";
   let tone: ChipTone = "sn";
   if (status === "completed") {
-    label = "已完成" + (ft.reports && ft.reports.length ? " · v" + ft.reports[0].version : "");
+    label = "已完成" + (reports.length ? " · v" + reports[0].version : "");
     tone = "s0";
   } else if (status === "in_progress") {
     const phase = ft.step == null ? null : PHASE_LABELS[ft.step];
@@ -27,10 +28,16 @@ export default function FirstTouchTab() {
     tone = "s2";
   }
 
+  const phase = ft.step == null ? null : PHASE_LABELS[ft.step];
+  const lastSaved = ft.updatedAt ? fmtFTTime(ft.updatedAt) : "";
+  const progress = [phase ? "当前阶段 · " + phase : "", lastSaved ? "最近保存 " + lastSaved : ""]
+    .filter(Boolean)
+    .join(" · ");
+
   let sub = "已完成 Y4，可以直接开始首次会谈。";
   if (ft.restricted) sub = "当前账号不能查看 First Touch 内容";
   else if (status === "needs_y4") sub = "该学生还没有完整的 Y4 报告，不能开始会谈。";
-  else if (ft.sessionId) sub = "三步会谈：会前准备 · 会谈记录 · 会后整理";
+  else if (progress) sub = progress;
 
   let action = null;
   if (!ft.restricted) {
@@ -91,49 +98,46 @@ export default function FirstTouchTab() {
               </p>
             </div>
           ) : null}
-          <div>
-            <p className="mb-1.5 text-sm text-mute">已确认报告</p>
-            <Table className="min-w-[480px]">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>版本</TableHead>
-                  <TableHead>确认时间</TableHead>
-                  <TableHead>确认人</TableHead>
-                  <TableHead />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {(ft.reports || []).map((r) => (
-                  <TableRow key={r.id}>
-                    <TableCell className="font-mono">{"v" + r.version}</TableCell>
-                    <TableCell className="font-mono">{fmtFTTime(r.confirmedAt)}</TableCell>
-                    <TableCell>{r.confirmedBy || "—"}</TableCell>
-                    <TableCell className="whitespace-nowrap text-right">
-                      <span className="inline-flex gap-2">
-                        <Button variant="outline" size="sm" asChild>
-                          <a href={"/api/growth-talk/reports/" + r.id + "/download.pdf"} target="_blank" rel="noreferrer">
-                            PDF
-                          </a>
-                        </Button>
-                        <Button variant="outline" size="sm" asChild>
-                          <a href={"/api/growth-talk/reports/" + r.id + "/download.json"} download>
-                            JSON
-                          </a>
-                        </Button>
-                      </span>
-                    </TableCell>
-                  </TableRow>
-                ))}
-                {!ft.reports || ft.reports.length === 0 ? (
+          {reports.length > 0 ? (
+            <div>
+              <p className="mb-1.5 text-sm text-mute">已确认报告</p>
+              <Table className="min-w-[480px]">
+                <TableHeader>
                   <TableRow>
-                    <TableCell colSpan={4} className="text-mute">
-                      还没有已确认的 First Touch 报告。在会谈第 ③ 步确认后出现在这里。
-                    </TableCell>
+                    <TableHead>版本</TableHead>
+                    <TableHead>确认时间</TableHead>
+                    <TableHead>确认人</TableHead>
+                    <TableHead />
                   </TableRow>
-                ) : null}
-              </TableBody>
-            </Table>
-          </div>
+                </TableHeader>
+                <TableBody>
+                  {reports.map((r) => (
+                    <TableRow key={r.id}>
+                      <TableCell className="font-mono">{"v" + r.version}</TableCell>
+                      <TableCell className="font-mono">{fmtFTTime(r.confirmedAt)}</TableCell>
+                      <TableCell>{r.confirmedBy || "—"}</TableCell>
+                      <TableCell className="whitespace-nowrap text-right">
+                        <span className="inline-flex gap-2">
+                          <Button variant="outline" size="sm" asChild>
+                            <a href={"/api/growth-talk/reports/" + r.id + "/download.pdf"} target="_blank" rel="noreferrer">
+                              PDF
+                            </a>
+                          </Button>
+                          <Button variant="outline" size="sm" asChild>
+                            <a href={"/api/growth-talk/reports/" + r.id + "/download.json"} download>
+                              JSON
+                            </a>
+                          </Button>
+                        </span>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          ) : (
+            <p className="text-sm text-mute">还没有已确认报告。在会谈第 ③ 步确认后，版本会按时间列在这里。</p>
+          )}
         </div>
       )}
     </div>

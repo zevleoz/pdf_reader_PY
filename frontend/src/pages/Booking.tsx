@@ -223,7 +223,20 @@ export default function Booking() {
     const next = addDays(weekStart, n);
     setWeekStart(next);
     setSel(null);
+    setSend(false);
+    setHandoffId(null);
+    setMyAvail(false);
+    setEditNote("");
     setDayIdx(firstDayIdx(next));
+  }
+
+  function switchOffice(id: number) {
+    setLocId(id);
+    setSel(null);
+    setSend(false);
+    setHandoffId(null);
+    setMyAvail(false);
+    setEditNote("");
   }
 
   async function sendBulk(changes: Change[]) {
@@ -352,54 +365,57 @@ export default function Booking() {
   const range = md(days[0]) + " – " + md(days[6]);
 
   const actions = (
-    <div className="flex flex-wrap gap-2">
-      {isAdmin ? (
+    <div className="flex flex-col items-start gap-1 md:items-end">
+      <div className="flex flex-wrap gap-2">
+        {isAdmin ? (
+          <Button
+            variant={edit ? "default" : "outline"}
+            className={cn("shadow-none", !edit && "border-rule")}
+            onClick={() => {
+              setEdit(!edit);
+              setSel(null);
+              setSend(false);
+              setHandoffId(null);
+              setMyAvail(false);
+              setEditNote("");
+            }}
+          >
+            <Pencil />
+            {edit ? "完成编辑" : "编辑开放时段"}
+          </Button>
+        ) : null}
+        {boot.user.is_assessor ? (
+          <Button
+            variant={myAvail ? "default" : "outline"}
+            className={cn("shadow-none", !myAvail && "border-rule")}
+            onClick={() => {
+              setMyAvail(!myAvail);
+              setSel(null);
+              setSend(false);
+              setHandoffId(null);
+              setEdit(false);
+            }}
+          >
+            <CalendarClock />
+            我的可约时段
+          </Button>
+        ) : null}
         <Button
-          variant={edit ? "default" : "outline"}
-          className={cn("shadow-none", !edit && "border-rule")}
+          className="shadow-none"
           onClick={() => {
-            setEdit(!edit);
+            setSend(true);
             setSel(null);
-            setSend(false);
+            setEdit(false);
             setHandoffId(null);
             setMyAvail(false);
-            setEditNote("");
           }}
+          disabled={!loc}
         >
-          <Pencil />
-          {edit ? "完成编辑" : "编辑开放时段"}
+          <Send />
+          发送预约页
         </Button>
-      ) : null}
-      {boot.user.is_assessor ? (
-        <Button
-          variant={myAvail ? "default" : "outline"}
-          className={cn("shadow-none", !myAvail && "border-rule")}
-          onClick={() => {
-            setMyAvail(!myAvail);
-            setSel(null);
-            setSend(false);
-            setHandoffId(null);
-            setEdit(false);
-          }}
-        >
-          <CalendarClock />
-          我的可约时段
-        </Button>
-      ) : null}
-      <Button
-        className="shadow-none"
-        onClick={() => {
-          setSend(true);
-          setSel(null);
-          setEdit(false);
-          setHandoffId(null);
-          setMyAvail(false);
-        }}
-        disabled={!loc}
-      >
-        <Send />
-        发送预约页
-      </Button>
+      </div>
+      <p className="text-[12px] text-mute">内部代约可选当天剩余时段；发送家长预约页最早可选明天。</p>
     </div>
   );
 
@@ -476,10 +492,7 @@ export default function Booking() {
               role="tab"
               aria-selected={l.id === locId}
               className={cn("px-3 py-1.5 text-[13.5px] font-semibold", l.id === locId ? "bg-ink text-background" : "hover:bg-line")}
-              onClick={() => {
-                setLocId(l.id);
-                setSel(null);
-              }}
+              onClick={() => switchOffice(l.id)}
             >
               {l.name}
             </button>
@@ -534,6 +547,13 @@ export default function Booking() {
             <Button variant="outline" size="sm" className="border-rule px-2 shadow-none" aria-label="下一周" onClick={() => shiftWeek(7)}>
               <ChevronRight />
             </Button>
+            <span role="status" className="text-[12.5px] text-mute">
+              {!loc
+                ? "正在读取办公室…"
+                : !week
+                  ? "正在载入 " + loc.name + " · " + range + "…"
+                  : ""}
+            </span>
             <span className="ml-auto hidden items-center gap-2.5 text-[12.5px] text-mute md:flex">
               <span className="inline-flex items-center gap-1 text-ink">
                 <Dots n={0} cap={1} />
@@ -651,6 +671,7 @@ export default function Booking() {
               picked={picked}
               setPicked={setPicked}
               onBooked={onBooked}
+              onRefresh={() => void load()}
               requesterDefault={boot.user.display_name}
               onClose={() => {
                 setSel(null);

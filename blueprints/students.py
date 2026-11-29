@@ -223,7 +223,7 @@ def _student_progress_context(student_id):
         suggestion = {
             "text": "可补充会议纪要，也可直接处理问卷",
             "action_kind": "link", "action_label": "去写会议纪要",
-            "action_href": "/tools/transcript",
+            "action_href": "/app/minutes?student_id=%s" % student_id,
         }
     elif key == "pending_approval":
         n = 0
@@ -394,6 +394,7 @@ def _first_touch_context(student_id, restricted=False):
         "scoredCount": len(scored),
         "pendingCount": pending,
         "reports": reports,
+        "updatedAt": (session or {}).get("updated_at") or "",
     }
 
 
@@ -479,6 +480,9 @@ def api_student_questionnaires(code):
     full = can_see_full()
     scores = _qs.scores_for_assignments(
         [a["id"] for a in rows if a.get("status") == "submitted"]) if full else {}
+    # 档案页「问卷」行显示分发渠道与链接有效期（与工作台账同口径）
+    expiries = _qs.token_expiry_map([a["id"] for a in rows
+                                     if a.get("status") in ("sent", "expired")])
     out = []
     for a in rows:
         answers = None
@@ -496,6 +500,8 @@ def api_student_questionnaires(code):
             "reason": (a.get("reason") or "") if full else "",
             "delivery": a.get("delivery") or "",
             "created_at": a.get("created_at"),
+            "confirmed_at": a.get("confirmed_at"),
+            "expires_at": expiries.get(a.get("id")) or "",
             "submitted_at": a.get("submitted_at"),
             "answers": answers,
             "scores": scores.get(a.get("id")),

@@ -118,6 +118,28 @@
     .ys-meta-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted-2); }
     .ys-meta-row .dot { width: 3px; height: 3px; border-radius: 50%; background: var(--border-strong); }
 
+    /* ── 研判对象（学生 + 来源报告轮次） ── */
+    .ys-subject {
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+      padding: 12px 16px; flex-wrap: wrap;
+      background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+      box-shadow: var(--shadow);
+    }
+    .ys-subject-main { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; min-width: 0; }
+    .ys-subject-name { font-size: 15px; font-weight: 650; color: var(--ink); letter-spacing: -.01em; }
+    .ys-subject-meta { font-size: 12.5px; color: var(--muted-2); }
+    .ys-subject-round { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted-2); }
+    .ys-round-tag {
+      font-size: 11px; font-weight: 550; padding: 3px 8px; border-radius: 999px;
+      background: var(--soft); color: var(--muted-2);
+    }
+
+    .ys-retry {
+      margin-left: 6px; padding: 0; border: 0; background: none;
+      font: inherit; font-size: 12.5px; font-weight: 600; color: #B33A3A;
+      cursor: pointer; text-decoration: underline; text-underline-offset: 2px;
+    }
+
     /* ── 四名单概览 ── */
     .ys-lists { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
     .ys-list-card {
@@ -274,6 +296,11 @@
   var reports = [];
   var currentResult = null;
   var activeFilter = null;
+  var currentStudentId = null;
+  var studentsFailed = false;
+  /* 切换学生/报告时递增，迟到的响应不再覆盖当前选择 */
+  var pickSeq = 0;
+  var loadSeq = 0;
 
   var $ = function (id) { return document.getElementById(id); };
 
@@ -299,6 +326,11 @@
   });
 
   function renderStuList() {
+    if (studentsFailed) {
+      $('stuList').innerHTML = '<div class="ys-combo-empty">学生列表加载失败' +
+        '<button type="button" class="ys-retry" data-retry="students">重试</button></div>';
+      return;
+    }
     var q = ($('stuSearch').value || '').trim().toLowerCase();
     var items = allStudents.filter(function (s) {
       return !q || (s.name || '').toLowerCase().indexOf(q) >= 0 ||
@@ -313,6 +345,7 @@
     }).join('');
   }
   $('stuList').addEventListener('click', function (e) {
+    if (e.target.closest('[data-retry="students"]')) { loadStudents(); return; }
     var btn = e.target.closest('.ys-combo-item');
     if (!btn) return;
     $('stuPanel').classList.remove('open');
@@ -324,24 +357,49 @@
   });
 
   function loadStudents() {
+    studentsFailed = false;
     fetch('/api/students').then(function (r) { return r.json(); }).then(function (d) {
-      allStudents = (d.ok && d.students) ? d.students : [];
-    }).catch(function () { allStudents = []; });
+      if (!(d.ok && d.students)) throw new Error(d.error || '加载失败');
+      allStudents = d.students;
+    }).catch(function () {
+      allStudents = [];
+      studentsFailed = true;
+      if (!currentStudentId) renderEmpty('学生列表加载失败，无法选择研判对象', function () { loadStudents(); });
+    }).then(function () {
+      if ($('stuPanel').classList.contains('open')) renderStuList();
+      if (!studentsFailed && !currentStudentId && !currentResult) renderInitial();
+    });
+  }
+
+  function renderInitial() {
+    $('content').innerHTML = '<div class="ys-state"><strong>开始研判</strong>选择一位学生，系统将自动读取其最新报告。</div>';
   }
 
   function pickStudent(sid) {
     var s = allStudents.find(function (x) { return String(x.id) === String(sid); });
+    currentStudentId = String(sid);
+    activeFilter = null;
     $('stuBtnLabel').textContent = s ? (s.name + (s.grade ? ' · ' + s.grade : '')) : '选择学生…';
+    $('reportSelect').innerHTML = '';
+    $('reportSelect').disabled = true;
+    fetchReports(sid);
+  }
+
+  /* 拉取该学生的报告轮次；重试也走这里，不改变已选学生 */
+  function fetchReports(sid) {
+    pickSeq += 1;
+    loadSeq += 1;                       /* 作废上一位学生仍在途的研判请求 */
+    var myPick = pickSeq;
     var sel = $('reportSelect');
-    sel.innerHTML = '';
-    sel.disabled = true;
+    reports = [];
     currentResult = null;
     renderLoading();
     fetch('/api/students/' + encodeURIComponent(sid) + '/reports')
       .then(function (r) { return r.json(); })
       .then(function (d) {
+        if (myPick !== pickSeq) return;
         reports = (d.ok && d.reports) ? d.reports.slice().sort(function (a, b) { return b.id - a.id; }) : [];
-        if (!reports.length) { renderEmpty('该学生暂无报告'); return; }
+        if (!reports.length) { sel.disabled = true; renderEmpty('该学生暂无报告'); return; }
         sel.innerHTML = reports.map(function (r, i) {
           var label = r.report_date || (r.created_at ? String(r.created_at).slice(0, 10) : ('#' + r.id));
           return '<option value="' + r.id + '">' + esc(label) + (i === 0 ? '（最新）' : '') + '</option>';
@@ -349,31 +407,58 @@
         sel.disabled = false;
         loadResult(reports[0].id);
       })
-      .catch(function () { renderEmpty('报告列表加载失败'); });
+      .catch(function () {
+        if (myPick !== pickSeq) return;
+        reports = [];
+        sel.innerHTML = '';
+        sel.disabled = true;
+        renderEmpty('报告列表加载失败', function () { fetchReports(sid); });
+      });
   }
 
   /* ── 数据加载 ── */
   function renderLoading() {
     $('content').innerHTML = '<div class="ys-state"><div class="ys-spinner"></div>正在生成研判结果…</div>';
   }
-  function renderEmpty(msg) {
+  function renderEmpty(msg, retry) {
     $('content').innerHTML = '<div class="ys-state">' + esc(msg) + '</div>';
+    if (!retry) return;
+    var box = $('content').querySelector('.ys-state');
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ys-btn';
+    btn.style.marginTop = '14px';
+    btn.textContent = '重试';
+    btn.addEventListener('click', retry);
+    box.appendChild(document.createElement('br'));
+    box.appendChild(btn);
   }
 
   function loadResult(reportId) {
+    loadSeq += 1;
+    var myLoad = loadSeq;
     activeFilter = null;
+    currentResult = null;
     renderLoading();
     fetch('/api/reports/' + encodeURIComponent(reportId) + '/y4-signals')
       .then(function (r) {
-        if (r.status === 403) throw new Error('无权限访问，请使用管理员账号登录');
+        if (r.status === 403) {
+          var err = new Error('无权限访问，请使用有权限的账号登录');
+          err.status = 403;
+          throw err;
+        }
         return r.json();
       })
       .then(function (d) {
+        if (myLoad !== loadSeq) return;
         if (!d.ok) throw new Error(d.error || '加载失败');
         currentResult = d;
         renderResult();
       })
-      .catch(function (e) { renderEmpty(e.message || '加载失败'); });
+      .catch(function (e) {
+        if (myLoad !== loadSeq) return;
+        renderEmpty(e.message || '加载失败', e.status === 403 ? null : function () { loadResult(reportId); });
+      });
   }
 
   /* ── 渲染 ── */
@@ -437,13 +522,25 @@
   function renderResult() {
     var res = currentResult.result;
     var report = currentResult.report || {};
+    var student = currentResult.student || {};
+    var picked = allStudents.find(function (x) { return String(x.id) === String(currentStudentId); }) || {};
+    var studentName = report.student_name || picked.name || student.name || '未命名学生';
+    var studentMeta = [picked.grade || student.grade, picked.school || student.school]
+      .filter(Boolean).join(' · ');
+    var isLatest = reports.length > 0 && String(reports[0].id) === String(report.id);
     var html = '';
+
+    html += '<div class="ys-subject">' +
+      '<div class="ys-subject-main"><span class="ys-subject-name">' + esc(studentName) + '</span>' +
+      (studentMeta ? '<span class="ys-subject-meta">' + esc(studentMeta) + '</span>' : '') + '</div>' +
+      '<div class="ys-subject-round"><span class="ys-round-tag">来源 Y4 报告</span>' +
+      '<span>' + esc(report.report_date || '日期未填') + (report.id ? ' · #' + esc(report.id) : '') +
+      (isLatest ? ' · 最新一轮' : '') + '</span></div></div>';
 
     html += '<div class="ys-scope"><span class="ys-scope-tag">' + (res.scope === 'career' ? '生涯导向' : '学习导向') + '</span>' +
       '<span>' + esc(res.scope_note) + '</span></div>';
 
-    html += '<div class="ys-meta-row"><span>报告 ' + esc(report.report_date || '#' + report.id) + '</span>' +
-      '<span class="dot"></span><span>已判定 ' + res.answered + ' / ' + res.total + ' 题</span>' +
+    html += '<div class="ys-meta-row"><span>已判定 ' + res.answered + ' / ' + res.total + ' 题</span>' +
       (res.missing ? '<span class="dot"></span><span>' + res.missing + ' 题指标缺失</span>' : '') + '</div>';
 
     // 四名单概览

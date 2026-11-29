@@ -772,8 +772,13 @@ def _parse_appt(data):
 
 @bp.route("/api/locations")
 def api_locations():
+    # 账号管理需要看到已停用但仍有授权的办公室，避免主办公室标记消失。
+    wants_inactive = request.args.get("include_inactive") in ("1", "true")
+    show_inactive = wants_inactive and current_user().get("role") in ("admin", "advisor")
+    rows = _db.list_locations(active_only=not show_inactive)
     return jsonify({"ok": True, "locations": [
-        {"id": l["id"], "name": l["name"]} for l in _db.list_locations(active_only=True)]})
+        {"id": l["id"], "name": l["name"], **({"active": l["active"]} if show_inactive else {})}
+        for l in rows]})
 
 
 # ---------------------------------------------------------------------------

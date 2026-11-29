@@ -40,9 +40,11 @@ function Editor() {
   const location = useLocation(), navigate = useNavigate();
   const query = new URLSearchParams(location.search);
   const sid = query.get('student_id') || '', rid = query.get('report_id') || '';
+  // 旧纪要页只认 student_id/report_id；name/grade 由生成器与旧链接传入，用于独立草稿预填。
+  const qName = (query.get('name') || '').trim(), qGrade = (query.get('grade') || '').trim();
   const [userId, setUserId] = React.useState<number | null>(null);
   const [identityReady, setIdentityReady] = React.useState(false);
-  const key = userId === null ? '' : draftKey(userId, sid, rid);
+  const key = userId === null ? '' : draftKey(userId, sid, rid, qName || qGrade ? qName + '|' + qGrade : '');
   const [students, setStudents] = React.useState<Student[]>([]);
   const [reports, setReports] = React.useState<Report[]>([]);
   const [history, setHistory] = React.useState<Minute[]>([]);
@@ -116,7 +118,7 @@ function Editor() {
     setHistory([]);
     const restored = key ? readDraft(key) : null;
     setActiveKey(key);
-    setDraft(restored || { ...emptyDraft(), name: student?.name || '', grade: student?.grade || '', gender: student?.gender || '' });
+    setDraft(restored || { ...emptyDraft(), name: student?.name || qName, grade: student?.grade || qGrade, gender: student?.gender || '' });
     async function loadContext() {
       try {
         let rows: Minute[] = [];
@@ -217,22 +219,39 @@ function Editor() {
       setDraft(d => ({ ...d, savedText: draft.text, savedTranscript: draft.transcript }));
   }
   const text = displayedText(draft), field = 'mt-2 w-full rounded-none border border-line bg-white px-3 py-2 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink';
+  const report = reports.find(r => String(r.id) === rid);
+  const reportLabel = rid ? '报告轮次 ' + (report?.report_date ? report.report_date + ' · ' : '') + '#' + rid : '未绑定报告';
+  const destination = sid ? '学生档案 · ' + (student?.name || '#' + sid) + ' · ' + reportLabel : '独立草稿 · 仅导出';
+  const saveHint = sid ? '生成结果将保存到：' + destination + '。' : '生成结果仅为独立草稿，可复制或导出，不写入任何学生档案。';
   return <div>
     <PageHeader title="解读会纪要" sub="会议原文、生成纪要与历史记录" actions={student?.student_code ? <a className="underline" href={'/app/students/' + encodeURIComponent(student.student_code)} onClick={e => {
       if (!confirmDiscard())
         e.preventDefault();
     }}>{student.name} · 返回学生档案</a> : undefined} />
-    <div className="mb-6 grid gap-4 md:grid-cols-3">
-      <label>搜索学生<input className={field} value={search} onChange={e => setSearch(e.target.value)} placeholder="输入姓名或编号" />
-      </label>
-      <label>关联学生<select className={field} value={sid} onChange={e => move(e.target.value ? '?student_id=' + e.target.value : '?')}>
-        <option value="">未关联学生</option>{students.filter(s => String(s.id) === sid || (s.name + ' ' + s.student_code).includes(search)).map(s => <option key={s.id} value={s.id}>{s.name} · {s.student_code}</option>)}</select>
-      </label>
-      <label>关联报告<select className={field} value={rid} disabled={!sid || !!busy} onChange={e => move('?student_id=' + sid + (e.target.value ? '&report_id=' + e.target.value : ''))}>
-        <option value="">不绑定报告</option>{reports.map(r => <option key={r.id} value={r.id}>{r.report_date || '报告'} · #{r.id}</option>)}</select>
-      </label>
-    </div>
-    {!sid ? <p className="mb-5 border-y border-line py-3">未关联学生：生成内容不会保存到学生档案。选择学生后才会关联保存。</p> : <p className="mb-5 text-sm">当前学生：{student?.name || '#' + sid} · {rid ? '关联报告 #' + rid : '未绑定报告'}</p>}
+    <section aria-label="保存位置" className="sticky top-0 z-20 mb-6 border-b border-line bg-background pb-3 pt-2">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <span className="text-[11px] font-semibold tracking-[0.08em] text-mute">保存位置</span>
+        {sid ? <>
+          <b className="font-semibold">{'学生档案 · ' + (student?.name || '#' + sid)}</b>
+          {student?.student_code ? <span className="font-mono text-xs text-mute">{student.student_code}</span> : null}
+          <span className="text-sm text-mute">{reportLabel}</span>
+          <button type="button" className="text-xs underline underline-offset-2" onClick={() => move(location.pathname)}>改为独立草稿</button>
+        </> : <>
+          <b className="font-semibold">独立草稿 · 仅导出</b>
+          <span className="text-sm text-mute">不写入学生档案；在下方选择学生后，生成的内容才会保存到档案。</span>
+        </>}
+      </div>
+      <div className="mt-3 grid gap-4 md:grid-cols-3">
+        <label>搜索学生<input className={field} value={search} onChange={e => setSearch(e.target.value)} placeholder="输入姓名或编号" />
+        </label>
+        <label>关联学生<select className={field} value={sid} onChange={e => move(e.target.value ? '?student_id=' + e.target.value : '?')}>
+          <option value="">独立草稿（不关联学生）</option>{students.filter(s => String(s.id) === sid || (s.name + ' ' + s.student_code).includes(search)).map(s => <option key={s.id} value={s.id}>{s.name} · {s.student_code}</option>)}</select>
+        </label>
+        <label>关联报告<select className={field} value={rid} disabled={!sid || !!busy} onChange={e => move('?student_id=' + sid + (e.target.value ? '&report_id=' + e.target.value : ''))}>
+          <option value="">不绑定报告</option>{reports.map(r => <option key={r.id} value={r.id}>{r.report_date || '报告'} · #{r.id}</option>)}</select>
+        </label>
+      </div>
+    </section>
     {error ? <div role="alert" className="mb-4 border border-ink p-3">{error} <button className="underline" onClick={() => {
       if (confirmDiscard())
         setRevision(v => v + 1);
@@ -276,7 +295,7 @@ function Editor() {
                 }
               });
             }}>生成纪要</Button>
-            <p className="text-sm text-mute">至少输入 50 字。恢复的草稿不会自动生成。</p>
+            <p className="text-sm text-mute">至少输入 50 字。恢复的草稿不会自动生成。{saveHint}</p>
           </section>
           <section className="min-w-0 space-y-4">
             <h2 className="border-b border-ink pb-3 text-xl font-bold">02 / 纪要 <span className="text-sm font-normal">{draft.id ? (changed(draft) ? '有未保存编辑' : '已保存') : '未保存'}</span>

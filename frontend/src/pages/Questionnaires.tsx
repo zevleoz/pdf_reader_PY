@@ -165,6 +165,9 @@ export default function Questionnaires() {
   const filterLabel = FILTERS.find((f) => f.key === status)?.label || "";
   const emptyTitle =
     status === "pending" ? "没有待确认的任务" : status === "all" ? "暂无任务" : "暂无" + filterLabel + "的任务";
+  // 当前状态为空时，指向第一个有任务的其它状态（默认停在待确认，常见于只剩等待作答的情况）
+  const nextFilled = FILTERS.find((f) => f.key !== "all" && f.key !== status && (counts[f.key] || 0) > 0);
+  const nextFilledCount = nextFilled ? counts[nextFilled.key] || 0 : 0;
 
   function toggleRow(id: number) {
     setRowOpen((cur) => (cur === id ? null : id));
@@ -673,7 +676,16 @@ export default function Questionnaires() {
       {data && rows.length === 0 && !loadError ? (
         <div className="py-10 text-center">
           <p className="mb-1 font-semibold">{emptyTitle}</p>
-          <p className="text-sm text-mute">报告生成后，命中识别规则的问卷会自动出现在这里。</p>
+          <p className="text-sm text-mute">
+            {nextFilled
+              ? "其它状态还有 " + nextFilledCount + " 项任务。"
+              : "报告生成后，命中识别规则的问卷会自动出现在这里。"}
+          </p>
+          {nextFilled ? (
+            <Button variant="outline" className="mt-3" onClick={() => setStatus(nextFilled.key)}>
+              {"查看" + nextFilled.label + "的任务（" + nextFilledCount + "）→"}
+            </Button>
+          ) : null}
         </div>
       ) : null}
 

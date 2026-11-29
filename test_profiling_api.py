@@ -91,7 +91,8 @@ def test_row_shape_and_sort(env):
     mk_booking(b, when=datetime.utcnow() + timedelta(days=1))
     _, body = get(admin(env))
     row = body["rows"][0]
-    assert set(row) == {"code", "name", "school", "advisor_name", "progress", "updated_at"}
+    assert set(row) == {"id", "code", "name", "school", "advisor_name", "progress", "updated_at"}
+    assert row["id"] == b
     assert row["name"] == "乙"  # 有预约时间，更新更晚，排前
     _, by_name = get(admin(env), sort="name")
     assert [r["name"] for r in by_name["rows"]] == sorted(

@@ -400,3 +400,26 @@ def test_public_offset_time_books_the_same_beijing_slot(world):
     assert booked.status_code == 200
     booking = _db.get_booking_detail(booked.get_json()["booking_id"])
     assert booking["appointment_time"] == f"{tomorrow}T10:00:00"
+
+
+def test_location_listing_includes_inactive_offices_for_account_admin(world):
+    """账号管理要看到已停用但仍有授权的办公室；默认列表与前台查询保持原样。"""
+    with _db.Session(world["engine"]) as sess:
+        sess.execute(_db.update(_db.Location).where(_db.Location.name == "深圳").values(active=0))
+        sess.commit()
+
+    client = world["app"].test_client()
+    default = client.get("/api/locations").get_json()["locations"]
+    assert [l["name"] for l in default] == ["上海", "北京"]
+    assert set(default[0]) == {"id", "name"}
+
+    login(client, world["admin"])
+    full = client.get("/api/locations?include_inactive=1").get_json()["locations"]
+    assert [(l["name"], l["active"]) for l in full] == [
+        ("上海", True), ("北京", True), ("深圳", False)]
+
+    front = world["app"].test_client()
+    login(front, world["front"], "front", "前台", office_id=world["sh"])
+    limited = front.get("/api/locations?include_inactive=1").get_json()["locations"]
+    assert [l["name"] for l in limited] == ["上海", "北京"]
+    assert set(limited[0]) == {"id", "name"}

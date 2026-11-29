@@ -3,6 +3,8 @@ import { RefreshCw } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorText, getJSON, postJSON } from "@/lib/api";
 import { useBoot } from "@/lib/boot";
@@ -75,6 +77,7 @@ export default function QuestionnaireBank() {
   const [loadError, setLoadError] = React.useState("");
   const [actionError, setActionError] = React.useState("");
   const [expandedId, setExpandedId] = React.useState<number | null>(null);
+  const [pendingDisable, setPendingDisable] = React.useState<BankItem | null>(null);
   const [busyId, setBusyId] = React.useState<number | null>(null);
   const [reload, setReload] = React.useState(0);
   const [notice, setNotice] = React.useState<{ text: string; kind: "ok" | "error" } | null>(null);
@@ -136,7 +139,7 @@ export default function QuestionnaireBank() {
       setRows((current) =>
         (current || []).map((row) => (row.id === item.id ? { ...row, is_active: next ? 1 : 0 } : row)),
       );
-      notify(next ? "已启用" : "已停用");
+      notify(next ? "已启用，可重新创建问卷任务" : "已停用，之后不再创建新任务");
     } catch (error) {
       const text = errorText(error, "操作失败");
       setActionError(text);
@@ -230,7 +233,20 @@ export default function QuestionnaireBank() {
                   <div className="grid gap-3 px-1 py-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-start md:gap-6">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-                        <h2 className="break-words text-sm font-semibold">{item.title}</h2>
+                        <h2 className="break-words text-sm font-semibold">
+                          <button
+                            ref={(node) => {
+                              toggleRefs.current.set(item.id, node);
+                            }}
+                            type="button"
+                            aria-expanded={open}
+                            aria-controls={previewId}
+                            onClick={() => setExpandedId((current) => (current === item.id ? null : item.id))}
+                            className="text-left underline-offset-4 hover:underline"
+                          >
+                            {item.title} <span aria-hidden="true" className="text-mute">→</span>
+                          </button>
+                        </h2>
                         <span className="font-mono text-xs text-mute">{item.code}</span>
                         <span className="text-xs text-mute">{count} 题</span>
                         <Chip tone={active ? "s0" : "sn"}>{active ? "启用" : "停用"}</Chip>
@@ -240,28 +256,30 @@ export default function QuestionnaireBank() {
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 md:justify-end">
-                      <Button
-                        ref={(node) => {
-                          toggleRefs.current.set(item.id, node);
-                        }}
-                        variant="outline"
-                        size="sm"
-                        aria-expanded={open}
-                        aria-controls={previewId}
-                        onClick={() => setExpandedId((current) => (current === item.id ? null : item.id))}
-                      >
-                        {open ? "收起题目" : "查看题目"}
-                      </Button>
                       {isAdmin ? (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className={cn(active && "text-attention hover:text-attention")}
-                          disabled={busyId !== null || loading}
-                          onClick={() => void toggleActive(item)}
-                        >
-                          {busyId === item.id ? "处理中…" : active ? "停用" : "启用"}
-                        </Button>
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={busyId !== null || loading}
+                              aria-label={"更多操作 · " + item.title}
+                            >
+                              更多 ▾
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="max-w-[260px] rounded-none shadow-none">
+                            <DropdownMenuLabel className="text-[11.5px] font-normal leading-snug text-mute">
+                              {active ? "停用后不再创建新的问卷任务，已发出的任务不受影响" : "启用后可重新为该问卷创建任务"}
+                            </DropdownMenuLabel>
+                            <DropdownMenuItem
+                              className={cn("rounded-none", active && "text-attention focus:text-attention")}
+                              onSelect={() => (active ? setPendingDisable(item) : void toggleActive(item))}
+                            >
+                              {busyId === item.id && !active ? "处理中…" : active ? "停用问卷" : "启用问卷"}
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                       ) : null}
                     </div>
                   </div>
@@ -282,7 +300,7 @@ export default function QuestionnaireBank() {
                             {"问卷题目 · " + item.title + "（" + count + " 题）"}
                           </p>
                           <Button variant="outline" size="sm" onClick={() => closePreview(item.id)}>
-                            收起
+                            收起题目
                           </Button>
                         </div>
 
@@ -332,6 +350,32 @@ export default function QuestionnaireBank() {
           </ul>
         </div>
       ) : null}
+
+      <Dialog open={pendingDisable !== null} onOpenChange={(open) => (open ? null : setPendingDisable(null))}>
+        <DialogContent className="sm:rounded-none shadow-none">
+          <DialogHeader>
+            <DialogTitle>停用问卷</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm">
+            {"停用「" + (pendingDisable?.title || "") + "」后，不再为该问卷创建新的任务。"}
+            <b>已发出的任务不受影响</b>，学生仍可继续作答与提交，结果照常进入档案。
+          </p>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button variant="outline" onClick={() => setPendingDisable(null)}>
+              取消
+            </Button>
+            <Button
+              onClick={() => {
+                const item = pendingDisable;
+                setPendingDisable(null);
+                if (item) void toggleActive(item);
+              }}
+            >
+              停用问卷
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {notice ? (
         <div

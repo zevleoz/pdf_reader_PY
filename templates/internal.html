@@ -199,6 +199,22 @@
     }
     .lab-topbar-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
     .lab-topbar-divider { width: 1px; height: 22px; background: var(--line-soft); }
+    /* 导出对象：选择的报告来源，紧贴导出动作 */
+    .export-scope {
+      display: inline-flex; align-items: center; gap: 7px;
+      max-width: 300px; padding: 5px 10px;
+      background: #FAFAFB; border: 1px solid var(--line); border-radius: 8px;
+      font-size: 12px; color: var(--ink);
+    }
+    .export-scope .es-label {
+      flex: none; font-size: 10.5px; font-weight: 600; letter-spacing: .03em; color: var(--muted);
+    }
+    .export-scope .es-value {
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    .export-scope.is-empty { background: #fff; border-style: dashed; }
+    .export-scope.is-empty .es-value { color: var(--muted); }
     /* 学生选择器（combobox） */
     .stu-picker { position: relative; }
     .stu-picker-btn {
@@ -787,9 +803,13 @@
     <div class="lab-topbar-right">
       <label class="eval-checkbox"><input type="checkbox" id="includeRaw" checked> 包含原始数据</label>
       <span class="lab-topbar-divider"></span>
-      <button class="btn-sm" id="evalDownloadBtn" onclick="downloadEvalMd()">Y4 报告 MD</button>
-      <button class="btn-sm" id="evalDownloadJsonBtn" onclick="downloadY4Json()">Y4 数据 JSON</button>
-      <button class="btn-sm" id="evalDownloadE4Btn" onclick="runE4Workflow()">E4 协议</button>
+      <span class="export-scope is-empty" id="exportScope" title="导出内容取自这份报告；切换学生或报告会同步更新">
+        <span class="es-label">导出对象</span>
+        <span class="es-value" id="exportScopeValue">未选择报告</span>
+      </span>
+      <button class="btn-sm" id="evalDownloadBtn" onclick="downloadEvalMd()" disabled>Y4 报告 MD</button>
+      <button class="btn-sm" id="evalDownloadJsonBtn" onclick="downloadY4Json()" disabled>Y4 数据 JSON</button>
+      <button class="btn-sm" id="evalDownloadE4Btn" onclick="runE4Workflow()" disabled>E4 协议</button>
       <span class="lab-topbar-divider"></span>
       <button class="btn-sm primary" id="runBtn" onclick="runInterpretation()" disabled>运行解读</button>
       <span class="lab-status idle" id="statusBar"><span class="dot"></span><span id="statusText">就绪</span></span>
@@ -1048,6 +1068,27 @@
     document.getElementById('reportChipLabel').textContent = r ? ('报告 ' + reportLabel(r)) : '选择报告…';
   }
 
+  // 导出动作旁的对象说明：学生 + 报告来源日期
+  function updateExportScope() {
+    const box = document.getElementById('exportScope');
+    const val = document.getElementById('exportScopeValue');
+    if (!box || !val) return;
+    const has = !!currentReportId;
+    box.classList.toggle('is-empty', !has);
+    if (!has) {
+      val.textContent = '未选择报告';
+    } else {
+      const r = studentReports.find(x => String(x.id) === String(currentReportId));
+      const s = allStudents.find(x => String(x.id) === String(currentStudentId));
+      const name = s ? s.name : ((currentReport && currentReport.student_name) || '');
+      val.textContent = (name ? name + ' · ' : '') + (r ? reportLabel(r) : '#' + currentReportId);
+    }
+    ['evalDownloadBtn', 'evalDownloadJsonBtn', 'evalDownloadE4Btn'].forEach(id => {
+      const b = document.getElementById(id);
+      if (b && !b.classList.contains('is-loading')) b.disabled = !has;
+    });
+  }
+
   function toggleReportMenu() {
     const menu = document.getElementById('reportMenu');
     if (menu.classList.contains('open')) { menu.classList.remove('open'); return; }
@@ -1090,14 +1131,17 @@
     updateRunBtn();
     updatePickerLabel();
     updateReportChip();
+    updateExportScope();
     if (!sid) { studentReports = []; return; }
     try {
       const resp = await fetch(`/api/students/${sid}/reports`);
       const data = await resp.json();
+      if (String(currentStudentId) !== String(sid)) return;  // 已切换到其他学生
       studentReports = (data.ok && data.reports) ? data.reports.slice() : [];
       studentReports.sort((a, b) => (b.id || 0) - (a.id || 0));  // 最新在前
     } catch (e) {
       console.error('加载报告列表失败', e);
+      if (String(currentStudentId) !== String(sid)) return;
       studentReports = [];
     }
     updateReportChip();
@@ -1110,6 +1154,7 @@
     currentReportId = rid || '';
     updateRunBtn();
     updateReportChip();
+    updateExportScope();
     if (!rid) { evalItems = []; renderEvalCounts(); renderEvalList(); return; }
     await loadEvaluation();
   }
@@ -1160,14 +1205,18 @@
   function closeModal(id) { document.getElementById(id).classList.remove('open'); }
 
   // ── 有效评价视图（按报告加载） ───────────────────────────────
+  let evalSeq = 0;
   async function loadEvaluation() {
     if (!currentReportId) return;
+    const rid = currentReportId;
+    const seq = ++evalSeq;
     setStatus('running', '加载有效评价…');
     document.getElementById('evalArea').innerHTML =
       '<div class="sk sk-row" style="margin-bottom:6px;height:56px"></div>'.repeat(4);
     try {
-      const resp = await fetch(`/api/reports/${currentReportId}/qualification`);
+      const resp = await fetch(`/api/reports/${rid}/qualification`);
       const data = await resp.json();
+      if (seq !== evalSeq || String(currentReportId) !== String(rid)) return;  // 已切换报告
       if (data.ok) {
         evalItems = data.items.map(it => ({
           ...it,
@@ -1196,6 +1245,7 @@
         }
         updateEvalContext();
         updateRunBtn();
+        updateExportScope();
         renderEvalCounts();
         renderEvalList();
         setStatus('done', '就绪');
@@ -1203,14 +1253,17 @@
         currentReport = null;
         hideAiSection();
         updateEvalContext();
+        updateExportScope();
         document.getElementById('evalCounts').textContent = '';
         document.getElementById('evalArea').innerHTML = '<div class="alert">' + escapeHtml(data.error||'加载失败') + '</div>';
         setStatus('idle', '错误');
       }
     } catch (e) {
+      if (seq !== evalSeq || String(currentReportId) !== String(rid)) return;
       currentReport = null;
       hideAiSection();
       updateEvalContext();
+      updateExportScope();
       document.getElementById('evalArea').innerHTML = '<div class="alert">网络错误: ' + escapeHtml(e.message) + '</div>';
       setStatus('idle', '错误');
     }
@@ -1629,7 +1682,7 @@
           include_raw: includeRaw, interpretation: lastOutput || '',
         }),
       });
-      if (!resp.ok) { const e = await resp.json().catch(()=>({})); alert(e.error||'下载失败'); btn.disabled = false; btn.classList.remove('is-loading'); btn.textContent = '下载 Y4 报告 (MD)'; return; }
+      if (!resp.ok) { const e = await resp.json().catch(()=>({})); alert(e.error||'下载失败'); btn.disabled = false; btn.classList.remove('is-loading'); btn.textContent = 'Y4 报告 MD'; return; }
       const blob = await resp.blob();
       const cd = resp.headers.get('Content-Disposition') || '';
       let fname = 'Y4报告.md';
@@ -1637,7 +1690,7 @@
       if (m) fname = m[1];
       downloadBlob(await blob.text(), fname);
     } catch (e) { alert('网络错误: ' + e.message); }
-    btn.disabled = false; btn.classList.remove('is-loading'); btn.textContent = '下载 Y4 报告 (MD)';
+    btn.disabled = false; btn.classList.remove('is-loading'); btn.textContent = 'Y4 报告 MD';
   }
 
   // Generalized Y4 JSON 导出（所有数据点 + AI 解读，非 E4）
@@ -1653,7 +1706,7 @@
         }),
       });
       const data = await resp.json();
-      if (!data.ok) { alert(data.error || '导出失败'); btn.disabled = false; btn.classList.remove('is-loading'); btn.textContent = '下载 Y4 数据 (JSON)'; return; }
+      if (!data.ok) { alert(data.error || '导出失败'); btn.disabled = false; btn.classList.remove('is-loading'); btn.textContent = 'Y4 数据 JSON'; return; }
       const blob = new Blob([JSON.stringify(data.json, null, 2)], { type: 'application/json;charset=utf-8' });
       const u = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -1661,7 +1714,7 @@
       document.body.appendChild(a); a.click();
       document.body.removeChild(a); URL.revokeObjectURL(u);
     } catch (e) { alert('网络错误: ' + e.message); }
-    btn.disabled = false; btn.classList.remove('is-loading'); btn.textContent = '下载 Y4 数据 (JSON)';
+    btn.disabled = false; btn.classList.remove('is-loading'); btn.textContent = 'Y4 数据 JSON';
   }
 
   // ── E4 三步工作流（每次现生成，不落库） ──────────────────────
@@ -1758,7 +1811,7 @@
       e4Detail(`<span class="err">失败：${e.message}</span>`);
       document.getElementById('e4FootNote').textContent = '可关闭弹层检查网络/映射后重试';
     }
-    btn.disabled = false; btn.classList.remove('is-loading'); btn.textContent = '下载 E4 协议';
+    btn.disabled = false; btn.classList.remove('is-loading'); btn.textContent = 'E4 协议';
   }
 
   function downloadE4Content() {

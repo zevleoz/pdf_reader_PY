@@ -30,7 +30,9 @@ export type Draft = {
 };
 export const emptyDraft = (): Draft => ({ transcript: '', text: '', name: '', grade: '', gender: '', prompt: '', id: null, savedText: '', savedTranscript: '' });
 export const changed = (d: Draft) => d.text !== d.savedText || d.transcript !== d.savedTranscript || !!d.prompt;
-export const draftKey = (userId: number, sid: string, rid: string) => `minutes-draft:v2:${userId}:${sid || 'unlinked'}:${rid || 'none'}`;
+/** 学生档案草稿沿用既有键；独立草稿按传入姓名/年级分开，避免同名 URL 互相覆盖。 */
+export const draftKey = (userId: number, sid: string, rid: string, subject = '') =>
+  `minutes-draft:v2:${userId}:${sid || 'unlinked'}:${rid || 'none'}` + (sid || !subject ? '' : ':' + encodeURIComponent(subject));
 export const displayedText = (d: Draft) => d.text.split('【学生姓名】').join(d.name || '【学生姓名】');
 export function readDraft(key: string): Draft | null {
   try {

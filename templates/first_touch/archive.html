@@ -6,7 +6,7 @@
 
 {% block page_actions %}
 <a class="btn btn-sec" href="/students/{{ ctx.code }}">{{ icon('chevron-left', 13) }} 返回 360 档案</a>
-<a class="btn btn-sec" href="/first-touch/students/{{ ctx.sid }}">进入工作台</a>
+<a class="btn btn-sec" href="/app/first-touch/students/{{ ctx.sid }}">返回会谈</a>
 {% endblock %}
 
 {% block head_extra %}
@@ -210,7 +210,10 @@
     </details>
     {% endfor %}
     {% if not ctx.reports %}
-    <div class="ft-empty">暂无已确认报告。</div>
+    <div class="ft-empty">
+      报告确认后在此留档。第一份已确认报告生成后，会按版本列在这里。
+      <a href="/app/first-touch/students/{{ ctx.sid }}">返回会谈 →</a>
+    </div>
     {% endif %}
   </section>
 </div>

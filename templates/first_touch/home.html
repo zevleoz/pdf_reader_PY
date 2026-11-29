@@ -49,6 +49,10 @@
 {% set active_count = ctx.students | selectattr('status', 'equalto', 'in_progress') | list | length %}
 {% set done_count = ctx.students | selectattr('status', 'equalto', 'completed') | list | length %}
 {% set needs_count = ctx.students | selectattr('status', 'equalto', 'needs_y4') | list | length %}
+{% set ordered_students = (ctx.students | selectattr('status', 'equalto', 'in_progress') | list)
+                       + (ctx.students | selectattr('status', 'equalto', 'not_started') | list)
+                       + (ctx.students | selectattr('status', 'equalto', 'completed') | list)
+                       + (ctx.students | selectattr('status', 'equalto', 'needs_y4') | list) %}
 
 <div class="ft-page" x-data="ftHome()">
   <section class="surface ft-hero">
@@ -98,7 +102,7 @@
           </tr>
         </thead>
         <tbody>
-          {% for s in ctx.students %}
+          {% for s in ordered_students %}
           <tr{% if s.status == 'needs_y4' %} class="is-dim"{% endif %}
              data-search="{{ (s.name ~ ' ' ~ s.code ~ ' ' ~ s.school) | lower | e }}"
              data-status="{{ s.status }}"
@@ -116,7 +120,7 @@
               {% elif s.status == 'completed' %}
               <span class="badge badge-ok">已完成{% if s.reportVersion %} · v{{ s.reportVersion }}{% endif %}</span>
               {% else %}
-              <span class="badge badge-warn">需先完成 Y4</span>
+              <span class="badge badge-warn">缺少 Y4</span>
               {% endif %}
             </td>
             <td class="ft-action">
@@ -126,11 +130,11 @@
                         @click="start({{ s.id }})"
                         :disabled="startingId === {{ s.id }}">开始</button>
                 {% elif s.status == 'in_progress' %}
-                <a class="btn btn-sm btn-sec" href="/app/first-touch/students/{{ s.id }}">继续</a>
+                <a class="btn btn-sm btn-sec" href="/app/first-touch/students/{{ s.id }}">继续会谈</a>
                 {% elif s.status == 'completed' %}
                 <a class="btn btn-sm btn-sec" href="/app/first-touch/students/{{ s.id }}">查看</a>
                 {% else %}
-                <a class="btn btn-sm btn-sec" href="{{ '/app/students/' ~ (s.code|urlencode) ~ '?tab=y4&sources=1' if s.code else '/generate' }}">打开 Y4 资料</a>
+                <a class="btn btn-sm btn-sec" href="{{ '/app/students/' ~ (s.code|urlencode) ~ '?tab=y4&sources=1' if s.code else '/generate' }}">打开该生资料</a>
                 {% endif %}
               {% else %}
                 {% if s.sessionCount and not ctx.restricted %}

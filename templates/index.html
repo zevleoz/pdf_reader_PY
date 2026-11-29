@@ -107,6 +107,36 @@
              .is-done 已就绪 / .is-error 失败（danger 描边 + 重试横幅） */
     .slots { display: flex; flex-direction: column; gap: 16px; margin-bottom: 16px; }
 
+    /* ========== 归档位置（生成前先确认去向与轮次） ========== */
+    .dest {
+      border: 1px solid var(--line);
+      border-radius: var(--r);
+      background: var(--surface);
+      padding: 14px 16px;
+      margin-bottom: 16px;
+    }
+    .dest-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+    .dest-label {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: .08em;
+      color: var(--muted);
+    }
+    .dest-round { font-size: 12px; color: var(--ink-2); text-align: right; }
+    .dest .field + .field { margin-top: 12px; }
+    .dest-hint {
+      margin-top: 9px;
+      font-size: 12px;
+      line-height: 1.55;
+      color: var(--muted);
+    }
+
     .slot {
       position: relative;
       border: 1px dashed #D4D4D8;
@@ -425,12 +455,22 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
+      flex-wrap: wrap;
       padding: 12px 20px;
       background: var(--paper);
       border-bottom: 1px solid var(--line);
       gap: 12px;
       flex-shrink: 0;
     }
+
+    /* 下载区：标明当前可下载文件属于哪个归档去向 */
+    .dl-meta {
+      flex: 1 0 100%;
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--muted);
+    }
+    .dl-meta.is-warn { color: var(--danger); }
 
     .chat-toolbar-left {
       display: flex;
@@ -715,22 +755,28 @@
         2. 报告依赖视觉 OCR API，处理时间约 1-3 分钟，请耐心等待。
       </div>
 
+      <div class="dest">
+        <div class="dest-head">
+          <span class="dest-label">归档位置</span>
+          <span class="dest-round" id="destRound">本轮归档：—</span>
+        </div>
+        <div class="field">
+          <label class="field-label" for="studentSelect">目标学生（可选）</label>
+          <select id="studentSelect" onchange="onStudentChange()">
+            <option value="">— 不关联，手动输入 —</option>
+          </select>
+          <div class="dest-hint" id="destHint">选择已预约的学生后，生成的报告将归档到该学生档案。</div>
+        </div>
+
+        <div class="field" id="manualNameField" style="display:none;">
+          <label class="field-label" for="manualName">学生姓名（手动输入）</label>
+          <input type="text" id="manualName" placeholder="如果不在列表中，请手动输入姓名" oninput="syncDestination()" />
+        </div>
+      </div>
+
       <div class="slots" id="slots"></div>
 
       <div class="section-divider"></div>
-
-      <div class="field">
-        <label class="field-label" for="studentSelect">归档到学生（可选）</label>
-        <div class="field-hint">选择已预约的学生，生成的报告将自动关联到该学生档案。</div>
-        <select id="studentSelect" onchange="onStudentChange()">
-          <option value="">— 不关联，手动输入 —</option>
-        </select>
-      </div>
-
-      <div class="field" id="manualNameField" style="display:none;">
-        <label class="field-label" for="manualName">学生姓名（手动输入）</label>
-        <input type="text" id="manualName" placeholder="如果不在列表中，请手动输入姓名" />
-      </div>
 
       <div class="field">
         <label class="field-label" for="mindsetScore">思维模式分值（可选）</label>
@@ -808,6 +854,7 @@
           <span class="dot"></span>
           <span id="chatStatusText">AI 解读师待命</span>
         </div>
+        <div class="dl-meta" id="downloadMeta" hidden></div>
       </div>
 
       <!-- Messages area -->
@@ -852,6 +899,94 @@
   let lastPdfFilename = '综合测评报告.pdf';
   let v2Available = false;
   let chatHistory = [];
+  // 归档去向：缓存 PDF 的归档对象，用于核对「下载的是不是所选学生本轮的报告」
+  let lastArtifact = null;
+  let studentCache = {};
+  let pendingStudentId = '';
+
+  // =====================================
+  // 归档位置 helpers
+  // =====================================
+  function todayISO() {
+    const d = new Date();
+    const p = n => String(n).padStart(2, '0');
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+  }
+
+  function destination() {
+    const sel = document.getElementById('studentSelect');
+    const manual = document.getElementById('manualName');
+    const id = sel && sel.value ? sel.value : '';
+    const info = id ? (studentCache[id] || null) : null;
+    const manualName = !id && manual ? manual.value.trim() : '';
+    return {
+      student_id: id,
+      student_name: id ? ((info && info.name) || '') : manualName,
+      student_code: id && info ? (info.student_code || '') : '',
+      manual_name: manualName,
+      round_date: todayISO()
+    };
+  }
+
+  function destinationKey(d) {
+    if (!d) return '';
+    if (d.student_id) return 's' + d.student_id;
+    return d.manual_name ? 'm' + d.manual_name : 'none';
+  }
+
+  function destinationLabel(d) {
+    if (!d) return '未记录归档位置';
+    if (d.student_id) return (d.student_name || '学生 #' + d.student_id) + (d.student_code ? ' · ' + d.student_code : '');
+    return d.manual_name ? '手动录入 · ' + d.manual_name : '未关联学生';
+  }
+
+  function syncDestination() {
+    const d = destination();
+    const manualField = document.getElementById('manualNameField');
+    if (manualField) manualField.style.display = d.student_id ? 'none' : 'block';
+
+    const round = document.getElementById('destRound');
+    if (round) {
+      if (d.student_id) {
+        const count = Number((studentCache[d.student_id] || {}).report_count) || 0;
+        round.textContent = '本轮归档：' + todayISO() + ' · 第 ' + (count + 1) + ' 轮';
+      } else if (d.manual_name) {
+        round.textContent = '本轮归档：' + todayISO() + ' · 手动录入';
+      } else {
+        round.textContent = '本轮归档：' + todayISO() + ' · 不写入档案';
+      }
+    }
+
+    const hint = document.getElementById('destHint');
+    if (hint) {
+      const info = d.student_id ? (studentCache[d.student_id] || {}) : null;
+      hint.textContent = d.student_id
+        ? '生成后归档到该学生并新增一轮（已有 ' + (Number(info.report_count) || 0) + ' 份报告' +
+          (info.latest_report_date ? '，最近 ' + info.latest_report_date : '') + '）。'
+        : '不选择学生则不写入任何档案；手动输入的姓名只写在报告内。';
+    }
+    syncDownload();
+  }
+
+  function syncDownload() {
+    const btn = document.getElementById('downloadBtn');
+    const legacy = document.getElementById('downloadLegacyBtn');
+    const meta = document.getElementById('downloadMeta');
+    const match = !lastArtifact || destinationKey(lastArtifact) === destinationKey(destination());
+    if (btn) btn.disabled = !v2Available || !lastBlobUrl || !match;
+    if (legacy) legacy.disabled = !match;
+    if (!meta) return;
+    if (lastArtifact) {
+      meta.hidden = false;
+      meta.className = 'dl-meta' + (match ? '' : ' is-warn');
+      meta.textContent = '当前可下载：' + destinationLabel(lastArtifact) +
+        ' · 归档日期 ' + (lastArtifact.round_date || '—') +
+        (match ? '' : '；与所选归档位置不同，请重新生成或切回该位置。');
+    } else {
+      meta.hidden = true;
+      meta.textContent = '';
+    }
+  }
 
   // =====================================
   // Blob <-> Base64 helpers for sessionStorage
@@ -883,7 +1018,8 @@
       const base64 = await blobToBase64(blob);
       sessionStorage.setItem('y4_report', JSON.stringify({
         pdfBase64: base64,
-        pdfFilename: filename
+        pdfFilename: filename,
+        artifact: lastArtifact || destination()
       }));
     } catch (e) {
       console.warn('Failed to save report to sessionStorage:', e);
@@ -920,13 +1056,21 @@
         const blob = base64ToBlob(report.pdfBase64, 'application/pdf');
         lastBlobUrl = URL.createObjectURL(blob);
         lastPdfFilename = report.pdfFilename || '综合测评报告.pdf';
+        lastArtifact = report.artifact || null;
+        // 恢复缓冲文件对应的归档去向，避免下载到别的学生上一轮的报告
+        if (lastArtifact && lastArtifact.student_id) {
+          pendingStudentId = String(lastArtifact.student_id);
+        } else if (lastArtifact && lastArtifact.manual_name) {
+          const manual = document.getElementById('manualName');
+          if (manual) manual.value = lastArtifact.manual_name;
+        }
         // 仅当上次任务确有新版（v2）时才恢复下载；缓存里可能是旧版，不能直接给出
         fetch('/api/generate/result', { method: 'HEAD' })
           .then(r => {
             v2Available = r.ok;
-            document.getElementById('downloadBtn').disabled = !v2Available;
             document.getElementById('downloadLegacyBtn').style.display = v2Available ? '' : 'none';
-            if (v2Available) setStatus('已恢复上次生成的报告，可直接下载。', 'ok');
+            syncDownload();
+            if (v2Available) setStatus('已恢复上次生成的报告（' + destinationLabel(lastArtifact) + ' · 归档日期 ' + (lastArtifact && lastArtifact.round_date || '—') + '），可直接下载。', 'ok');
           })
           .catch(() => {});
       }
@@ -1426,21 +1570,21 @@
         if (match) lastPdfFilename = match[1];
       }
 
-      // Enable download button
-      document.getElementById('downloadBtn').disabled = false;
       // 新版（v2）为默认下载；v2 产出可用时显示“旧版”备用按钮
       v2Available = resp.headers.get('X-V2-Available') === '1';
       document.getElementById('downloadLegacyBtn').style.display = v2Available ? '' : 'none';
 
-      // Save report to sessionStorage
+      // 记录本次产物对应的归档去向，下载前与当前选择核对
+      lastArtifact = destination();
       saveReportToSession(blob, lastPdfFilename);
+      syncDownload();
 
       progFill.style.width = '100%';
       progText.textContent = '完成';
       // 完成态视觉（挂在既有「完成」赋值处）：stepper 全亮 + 成功横幅 + 下载按钮高亮 + 一次性 Toast
       setStage(100);
       document.getElementById('genBanner').style.display = '';
-      document.getElementById('downloadBtn').classList.add('is-highlight');
+      if (v2Available) document.getElementById('downloadBtn').classList.add('is-highlight');
       if (v2Available) document.getElementById('downloadLegacyBtn').classList.add('is-highlight');
       slotsRoot.classList.remove('is-uploading');
       slotsRoot.classList.add('is-done');
@@ -1450,7 +1594,7 @@
       const extra = resp.headers.get('X-Applied-Items') && resp.headers.get('X-Total-Items')
         ? '（回填了 ' + resp.headers.get('X-Applied-Items') + ' / ' + resp.headers.get('X-Total-Items') + ' 项数据）'
         : '';
-      setStatus('报告已生成' + extra + '，AI 正在解读…', 'ok');
+      setStatus('报告已生成' + extra + ' · 归档到 ' + destinationLabel(lastArtifact) + '，AI 正在解读…', 'ok');
 
       // Auto-trigger AI interpretation
       await autoStartAIInterpretation();
@@ -1568,6 +1712,10 @@
 
   // 旧版（v1）备份：仅在管理员点击「旧版报告」时显式下载
   function downloadLegacyPdf() {
+    if (lastArtifact && destinationKey(lastArtifact) !== destinationKey(destination())) {
+      setStatus('服务端现存的旧版报告属于其他归档位置，请重新生成后再下载。', 'error');
+      return;
+    }
     window.location.href = '/api/generate/result?v=1';
   }
 
@@ -1582,12 +1730,13 @@
   }
 
   function goToTranscript() {
-    const name = document.getElementById('studentName')?.value?.trim() || '';
-    const grade = document.getElementById('studentGrade')?.value?.trim() || '';
+    // 旧版页面只读了不存在的 studentName/studentGrade，name/grade 实际从未生效。
+    // 现在按归档位置带学生身份进入当前纪要工作区；无学生时传姓名作为独立草稿预填。
+    const d = destination();
     const params = new URLSearchParams();
-    if (name) params.set('name', name);
-    if (grade) params.set('grade', grade);
-    window.location.href = '/transcript' + (params.toString() ? '?' + params.toString() : '');
+    if (d.student_id) params.set('student_id', d.student_id);
+    else if (d.manual_name) params.set('name', d.manual_name);
+    window.location.href = '/app/minutes' + (params.toString() ? '?' + params.toString() : '');
   }
 
   // =====================================
@@ -1605,28 +1754,36 @@
       if (!sel) return;
       // Keep the first option, clear the rest
       while (sel.options.length > 1) sel.remove(1);
+      studentCache = {};
       (data.students || []).forEach(s => {
+        studentCache[String(s.id)] = s;
         const opt = document.createElement('option');
         opt.value = s.id;
-        const y4Tag = s.report_count > 0 ? ' [Y4已完成]' : ' [未测评]';
-        opt.textContent = s.name + ' · ' + (s.school || '未知学校') + y4Tag;
+        const y4Tag = s.report_count > 0 ? ' [Y4已有报告]' : ' [未测评]';
+        opt.textContent = s.name + ' · ' + (s.student_code || '无编号') + ' · ' + (s.school || '未知学校') + y4Tag;
         sel.appendChild(opt);
       });
+      // 从个案进入时（?student_id=）或恢复上次产物时，带回原归档学生
+      const fromUrl = new URLSearchParams(window.location.search).get('student_id') || '';
+      const wanted = fromUrl || pendingStudentId;
+      if (wanted) {
+        if (Array.from(sel.options).some(o => o.value === String(wanted))) sel.value = String(wanted);
+        else setStatus('指定学生不在当前账号可访问范围，本次不会归档到该学生。', 'error');
+      }
+      syncDestination();
     } catch (e) {
       // Silent fail — dropdown is optional
+      syncDestination();
     }
   }
 
   function onStudentChange() {
-    const sel = document.getElementById('studentSelect');
-    const manualField = document.getElementById('manualNameField');
-    if (sel && manualField) {
-      manualField.style.display = sel.value ? 'none' : 'block';
-    }
+    syncDestination();
   }
 
   // Restore session data
   restoreFromSession();
+  syncDestination();
 
   // Save mindset score on change
   document.getElementById('mindsetScore').addEventListener('change', saveMindsetToSession);

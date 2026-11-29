@@ -361,7 +361,7 @@ def list_students(visible_stmt, *, q: str = "", stage: str = "", advisor: str = 
 
     total = len(students)
     start = (page - 1) * per_page
-    out = [{"code": s["code"], "name": s["name"], "school": s["school"],
+    out = [{"id": s["id"], "code": s["code"], "name": s["name"], "school": s["school"],
             "advisor_name": s["advisor_name"], "progress": s["progress"],
             "updated_at": s["updated_at"]}
            for s in students[start:start + per_page]]

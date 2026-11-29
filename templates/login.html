@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>登录 · 凭远 APP·ARK</title>
+  <title>员工登录 · 凭远 APP·ARK</title>
   <style>
     :root { --red:#E2001A; --ink:#111; --ink2:#333; --mute:#6B6B6B; --line:#E4E4E4; }
     * { box-sizing:border-box; }
@@ -20,7 +20,8 @@
     .lg-r { padding:48px 64px; display:flex; flex-direction:column; justify-content:center; gap:12px; background:#fff; }
     .lg-r form,.lg-n,.lg-stu { width:100%; max-width:400px; }
     .lg-r form { display:flex; flex-direction:column; gap:12px; }
-    .lg-r h2 { margin:0 0 6px; font-size:24px; font-weight:700; }
+    .lg-r h2 { margin:0; font-size:24px; font-weight:700; }
+    .lg-sub { margin:0 0 8px; font-size:13.5px; color:var(--mute); }
     .lg-r label { display:flex; flex-direction:column; gap:5px; font-size:13px; font-weight:600; color:var(--ink2); }
     .lg-r input { height:44px; border:1px solid var(--ink); border-radius:0; padding:0 12px; font-size:16px; outline:0; background:#fff; }
     .lg-r input:focus { box-shadow:0 0 0 2px var(--ink); }
@@ -60,15 +61,16 @@
     </section>
     <section class="lg-r">
       <form id="loginForm" onsubmit="return false">
-        <h2>登录</h2>
+        <h2>员工登录</h2>
+        <p class="lg-sub">凭远研究院 · 员工账号</p>
         <label>账号<input id="user" type="text" autocomplete="username" autofocus></label>
         <label>密码<input id="pwd" type="password" autocomplete="current-password"
           onkeydown="if (event.key === 'Enter') { doLogin(); }"></label>
         <div id="err" class="lg-alert" hidden></div>
         <button id="submitBtn" type="button" class="lg-btn" onclick="doLogin()">登录</button>
+        <p class="lg-n">账号问题？联系管理员开通或重置。</p>
       </form>
-      <p class="lg-n">账号由管理员开通。</p>
-      <p class="lg-stu">学生？<a href="/student/login">进入我的问卷</a></p>
+      <p class="lg-stu">学生入口 · <a href="/student/login">进入我的问卷</a></p>
     </section>
   </div>
 

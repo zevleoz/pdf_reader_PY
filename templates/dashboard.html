@@ -677,6 +677,48 @@
     .dash-loading { text-align: center; padding: 120px 0; color: var(--muted); font-size: 14px; }
     .ai-loading { color: var(--muted); font-size: 14px; padding: 20px 0; }
 
+    /* ===== SCOPE ===== */
+    .dash-scope {
+      display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+      padding: 10px 14px;
+      background: var(--bg);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      font-size: 12.5px;
+      color: var(--ink-2);
+    }
+    .dash-scope .ds-label {
+      font-size: 11px; font-weight: 600; letter-spacing: .04em;
+      color: var(--muted);
+    }
+    .dash-scope .ds-main { font-weight: 600; color: var(--ink); }
+    .dash-scope .ds-sep { width: 1px; height: 12px; background: var(--line-strong); }
+
+    /* ===== FAILURE / EMPTY / CHART FALLBACK ===== */
+    .dash-fail {
+      max-width: 620px; margin: 48px auto; padding: 20px 22px;
+      background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+    }
+    .dash-fail .df-title { font-size: 15px; font-weight: 600; color: var(--ink); margin-bottom: 6px; }
+    .dash-fail .df-note { font-size: 13px; line-height: 1.7; color: var(--muted); margin-bottom: 14px; word-break: break-word; }
+    .dash-empty {
+      margin-top: 16px; padding: 48px 24px; text-align: center;
+      background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+    }
+    .dash-empty strong { display: block; font-size: 15px; color: var(--ink); margin-bottom: 6px; }
+    .dash-empty span { font-size: 13px; color: var(--muted); }
+    .chart-unavailable {
+      display: flex; align-items: center; justify-content: center;
+      min-height: 60px; padding: 12px;
+      font-size: 12px; line-height: 1.6; color: var(--muted); text-align: center;
+      background: var(--bg); border: 1px dashed var(--line-strong); border-radius: 6px;
+    }
+    .retry-link {
+      margin-left: 8px; padding: 0; border: 0; background: none;
+      font: inherit; font-size: 12.5px; font-weight: 600; color: var(--red);
+      cursor: pointer; text-decoration: underline; text-underline-offset: 2px;
+    }
+
     /* ===== RESPONSIVE ===== */
     @media (max-width: 1024px) {
       .dash-layout { grid-template-columns: minmax(0, 1fr); gap: 0; }
@@ -761,9 +803,12 @@
     const DIM_COLORS = { "心力": "#B33A3A", "精力": "#C79545", "学习力": "#3B6E8F", "生涯力": "#5B7548" };
     const DIST_COLORS = { "高": "#141414", "较好": "#4A4A4A", "不低": "#8A8A8A", "相对健康": "#8A8A8A", "偏低": "#B33A3A", "需关注": "#8C2828", "需特殊关注": "#8C2828", "明显偏低": "#B33A3A", "严重偏低": "#8C2828" };
     const FONT = "-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', Roboto, Arial, sans-serif";
+    // 图表脚本来自 CDN：缺失时数据区照常渲染，图表位显示「图表不可用」而不是空白。
+    const CHART_OK = typeof window.Chart !== 'undefined';
     let charts = [];
 
     function chartDefaults() {
+      if (!CHART_OK) return;
       Chart.defaults.font.family = FONT;
       Chart.defaults.font.size = 12;
       Chart.defaults.color = "#4A4A4A";
@@ -772,14 +817,22 @@
 
     async function loadStats() {
       const resp = await fetch('/api/dashboard/stats');
-      const data = await resp.json();
-      if (!data.ok) throw new Error(data.error || '加载失败');
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.ok) {
+        const err = new Error(data.error || ('加载失败（HTTP ' + resp.status + '）'));
+        err.status = resp.status;
+        throw err;
+      }
       return data.stats;
     }
     async function loadAIAnalysis() {
       const resp = await fetch('/api/dashboard/ai-analysis');
-      const data = await resp.json();
-      if (!data.ok) throw new Error(data.error || '分析失败');
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.ok) {
+        const err = new Error(data.error || ('分析失败（HTTP ' + resp.status + '）'));
+        err.status = resp.status;
+        throw err;
+      }
       return data;
     }
     function fmtNum(n) { return (n || 0).toLocaleString('en-US'); }
@@ -799,6 +852,25 @@
         });
       }, { rootMargin: '-20% 0px -60% 0px' });
       sections.forEach(s => obs.observe(s));
+    }
+
+    // ===== SCOPE =====
+    function renderScope(s) {
+      const h = (s && s.headline) || {};
+      const hi = (s && s.highlights) || {};
+      const hasRange = hi.earliest_date || hi.latest_date;
+      const range = hasRange
+        ? `${esc(hi.earliest_date || '—')} 至 ${esc(hi.latest_date || '—')}`
+        : '报告日期未知';
+      return `
+        <div class="dash-scope">
+          <span class="ds-label">统计范围</span>
+          <span class="ds-main">全量队列 · 全部 Y4 报告</span>
+          <span class="ds-sep"></span>
+          <span>${fmtNum(h.total_students)} 名学生 · ${fmtNum(h.total_reports)} 份报告</span>
+          <span class="ds-sep"></span>
+          <span>${range}</span>
+        </div>`;
     }
 
     // ===== HEADLINE STATS =====
@@ -1047,7 +1119,9 @@
           <div class="dist-col">
             <div class="dc-name">${dim}</div>
             <div class="dc-count">${d.evaluated || 0} / ${d.total || 0} 个指标有评价</div>
-            <div class="dc-canvas"><canvas id="dist_${dim}"></canvas></div>
+            <div class="dc-canvas">${CHART_OK
+              ? `<canvas id="dist_${dim}"></canvas>`
+              : '<div class="chart-unavailable">图表未加载（Chart.js 不可用），指标数据见下方文本</div>'}</div>
             <div class="dc-weak-title">常见偏弱项</div>
             <div class="dc-weak-list">${weakHtml}</div>
           </div>`;
@@ -1077,7 +1151,9 @@
         const cls = p.is_healthiest ? 'highlight' : (p.is_needs_attention ? 'attention' : '');
         cards += `
           <div class="student-card ${cls}">
-            <div class="sc-canvas"><canvas id="radar_${i}"></canvas></div>
+            <div class="sc-canvas">${CHART_OK
+              ? `<canvas id="radar_${i}"></canvas>`
+              : '<div class="chart-unavailable">雷达图未加载</div>'}</div>
             <div class="sc-name">${esc(p.student_name)}</div>
             <div class="sc-meta">${esc(p.grade)} · ${esc(p.school || '未填')}</div>
             <div class="sc-health">${p.overall_health}%</div>
@@ -1093,7 +1169,14 @@
     }
 
     // ===== PROFILE CHARTS (gender/grade/school) =====
+    function textPairs(list) {
+      return (list || []).map(x => `${esc(x.label)} ${x.count}`).join(' · ') || '暂无';
+    }
     function renderProfileCharts(s) {
+      const mk = s.student_makeup || {};
+      const body = (id, list) => CHART_OK
+        ? `<div class="pc-canvas"><canvas id="${id}"></canvas></div>`
+        : `<div class="chart-unavailable">图表未加载 · ${textPairs(list)}</div>`;
       return `
         <section class="sec" data-id="makeup">
           <div class="sec-kicker">07 · 学生构成</div>
@@ -1102,15 +1185,15 @@
           <div class="profile-charts">
             <div class="pc-card">
               <div class="pc-title">年级分布</div>
-              <div class="pc-canvas"><canvas id="chartGrade"></canvas></div>
+              ${body('chartGrade', mk.by_grade)}
             </div>
             <div class="pc-card">
               <div class="pc-title">学校分布</div>
-              <div class="pc-canvas"><canvas id="chartSchool"></canvas></div>
+              ${body('chartSchool', mk.by_school)}
             </div>
             <div class="pc-card">
               <div class="pc-title">性别</div>
-              <div class="pc-canvas"><canvas id="chartGender"></canvas></div>
+              ${body('chartGender', mk.by_gender)}
             </div>
           </div>
         </section>`;
@@ -1205,7 +1288,9 @@
           <div class="sec-kicker">11 · 月度产出</div>
           <h2 class="sec-title">报告趋势</h2>
           <p class="sec-lede">每月生成的报告数。</p>
-          <div class="timeline-canvas"><canvas id="chartTimeline"></canvas></div>
+          <div class="timeline-canvas">${CHART_OK
+            ? '<canvas id="chartTimeline"></canvas>'
+            : '<div class="chart-unavailable">图表未加载（Chart.js 不可用），月度报告数暂不可视化</div>'}</div>
         </section>`;
     }
 
@@ -1252,6 +1337,7 @@
 
     // ===== CHARTS =====
     function makeDoughnut(id, labels, data, colors) {
+      if (!CHART_OK) return null;
       const ctx = document.getElementById(id); if (!ctx) return null;
       return new Chart(ctx, {
         type: 'doughnut',
@@ -1261,6 +1347,7 @@
       });
     }
     function makeBar(id, labels, data, opts) {
+      if (!CHART_OK) return null;
       const ctx = document.getElementById(id); if (!ctx) return null;
       const h = opts && opts.horizontal;
       return new Chart(ctx, {
@@ -1272,6 +1359,7 @@
       });
     }
     function makeRadar(id, labels, data) {
+      if (!CHART_OK) return null;
       const ctx = document.getElementById(id); if (!ctx) return null;
       const ex = Chart.getChart(ctx); if (ex) ex.destroy();
       return new Chart(ctx, {
@@ -1285,6 +1373,7 @@
       });
     }
     function makeLine(id, labels, data) {
+      if (!CHART_OK) return null;
       const ctx = document.getElementById(id); if (!ctx) return null;
       return new Chart(ctx, {
         type: 'line',
@@ -1294,6 +1383,7 @@
       });
     }
     function makeDistChart(id, distDict) {
+      if (!CHART_OK) return null;
       const ctx = document.getElementById(id); if (!ctx) return null;
       const labels = Object.keys(distDict);
       const values = Object.values(distDict);
@@ -1343,6 +1433,7 @@
     function destroyCharts() { charts.forEach(c => { try { c.destroy(); } catch(e) {} }); charts = []; }
 
     function renderCharts(s) {
+      if (!CHART_OK) { renderHeatmap(s); drawScatter(s); return; }
       const mk = s.student_makeup;
       charts.push(makeDoughnut('chartGender', mk.by_gender.map(g => g.label), mk.by_gender.map(g => g.count), ['#141414','#8A8A8A','#D4D4D8']));
       charts.push(makeBar('chartGrade', mk.by_grade.map(g => g.label), mk.by_grade.map(g => g.count), { colors: '#141414', barThickness: 26 }));
@@ -1395,22 +1486,51 @@
           }
         }
       } catch (e) {
-        if (insightsBlock) insightsBlock.innerHTML = `<div class="ai-loading" style="color:var(--red);">分析失败: ${esc(e.message)}</div>`;
-        if (corrSummary) corrSummary.innerHTML = `<div class="ds-loading">解读生成失败</div>`;
+        if (insightsBlock) insightsBlock.innerHTML = `<div class="ai-loading" style="color:var(--red);">分析失败：${esc(e.message)}<button type="button" class="retry-link" onclick="loadAI()">重试</button></div>`;
+        if (corrSummary) corrSummary.innerHTML = `<div class="ds-loading">解读生成失败<button type="button" class="retry-link" onclick="loadAI()">重试</button></div>`;
       }
+    }
+
+    function renderFailure(e) {
+      const forbidden = e && (e.status === 403 || e.status === 401);
+      const title = forbidden ? '当前账号无权查看数据总览' : '数据加载失败';
+      const note = forbidden
+        ? '数据总览统计仅向有权限的员工账号开放。请切换到具备权限的账号，或联系管理员。'
+        : (e && e.message ? e.message : '请检查网络后重试。');
+      return `
+        <div class="dash-page">
+          <div class="dash-fail">
+            <div class="df-title">${title}</div>
+            <div class="df-note">${esc(note)}</div>
+            ${forbidden ? '' : '<button type="button" class="btn btn-sm" onclick="init()">重试</button>'}
+          </div>
+        </div>`;
     }
 
     async function init() {
       chartDefaults();
+      const root = document.getElementById('dashRoot');
+      root.innerHTML = '<div class="dash-loading">加载中</div>';
       try {
         const s = await loadStats();
         destroyCharts();
-        const root = document.getElementById('dashRoot');
+        if (!s.headline || !s.headline.total_reports) {
+          root.innerHTML = `
+            <div class="dash-page">
+              ${renderScope(s)}
+              <div class="dash-empty">
+                <strong>暂无报告数据</strong>
+                <span>队列里还没有 Y4 报告。上传报告后，这里会出现统计与图表。</span>
+              </div>
+            </div>`;
+          return;
+        }
         root.innerHTML = `
           <div class="dash-page">
             <div class="dash-layout">
               ${renderIndex()}
               <div class="dash-content">
+                ${renderScope(s)}
                 ${renderHero(s)}
                 ${renderDimOverview(s)}
                 ${renderIndicatorTrends(s)}
@@ -1427,11 +1547,12 @@
               </div>
             </div>
           </div>`;
-        renderCharts(s);
+        try { renderCharts(s); } catch (err) { console.error('图表渲染失败', err); }
         initIndexScroll();
         loadAI();
       } catch (e) {
-        document.getElementById('dashRoot').innerHTML = `<div class="status error" style="display:block;margin:40px auto;max-width:600px;">加载失败: ${esc(e.message)}</div>`;
+        destroyCharts();
+        root.innerHTML = renderFailure(e);
       }
     }
 

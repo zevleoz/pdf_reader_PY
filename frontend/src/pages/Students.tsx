@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import PageHeader from "@/shell/PageHeader";
 
 type Row = {
+  id: number;
   code: string;
   name: string;
   school: string;
@@ -41,6 +42,20 @@ const CHIPS: { key: string; label: string }[] = [
   { key: "six_am", label: "6AM" },
   { key: "done", label: "已完成" },
 ];
+
+/** 「下一步」直接落到该阶段要用的页面；名字仍是档案概览的入口。 */
+const NEXT_LINK: Record<string, { label: string; href: (row: Row) => string }> = {
+  booking: { label: "去找预约时段", href: (row) => "/booking?student=" + encodeURIComponent(row.code) },
+  y4_report: {
+    label: "上传 Y4 资料",
+    href: (row) => "/students/" + encodeURIComponent(row.code) + "?tab=y4&sources=1",
+  },
+  interpretation: { label: "填写解读纪要", href: (row) => "/minutes?student_id=" + row.id },
+  six_am: {
+    label: "记录 6AM 结论",
+    href: (row) => "/students/" + encodeURIComponent(row.code) + "?tab=six_am",
+  },
+};
 
 function StageBar({ progress }: { progress: Progress }) {
   return (
@@ -181,6 +196,7 @@ export default function Students() {
   const [notice, setNotice] = React.useState("");
   const searchInput = React.useRef<HTMLInputElement>(null);
   const canDelete = boot.user.role === "admin" || boot.user.role === "advisor";
+  const canWrite = boot.user.role !== "viewer";
   const uploadMode = ["admin", "advisor"].includes(boot.user.role) && params.get("action") === "upload";
   const profileLink = (code: string) =>
     "/students/" + encodeURIComponent(code) + (uploadMode ? "?tab=y4&sources=1" : "");
@@ -352,7 +368,9 @@ export default function Students() {
                       </TableCell>
                     </TableRow>
                   ))
-                : data.rows.map((row) => (
+                : data.rows.map((row) => {
+                    const nextLink = row.progress.next ? NEXT_LINK[row.progress.next.key] : undefined;
+                    return (
                     <TableRow
                       key={row.code}
                       onContextMenu={canDelete ? (event) => {
@@ -402,6 +420,13 @@ export default function Students() {
                       <TableCell>
                         {row.progress.done ? (
                           <span className="text-mute">已完成</span>
+                        ) : canWrite && nextLink ? (
+                          <Link
+                            to={nextLink.href(row)}
+                            className="font-semibold text-hl underline-offset-2 hover:underline"
+                          >
+                            {nextLink.label} →
+                          </Link>
                         ) : (
                           <span className="font-semibold">{row.progress.label}</span>
                         )}
@@ -410,7 +435,8 @@ export default function Students() {
                         {row.updated_at ? row.updated_at.slice(0, 10) : "—"}
                       </TableCell>
                     </TableRow>
-                  ))}
+                    );
+                  })}
             </TableBody>
           </Table>
         </div>

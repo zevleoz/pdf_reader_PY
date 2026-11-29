@@ -3,6 +3,7 @@ import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
 
 import { primaryFirst } from "@/lib/offices";
 import { CONTROL_CLASS, ROLE_DEFAULTS, type CreatePayload, type Role } from "./model";
@@ -53,7 +54,7 @@ export default function UserCreateForm({
   onCreate,
 }: {
   busy: boolean;
-  locations: { id: number; name: string }[];
+  locations: { id: number; name: string; active?: boolean }[];
   onCreate: (payload: CreatePayload) => Promise<string | null>;
 }) {
   const [form, setForm] = React.useState<FormState>(initialForm);
@@ -65,6 +66,9 @@ export default function UserCreateForm({
   const isFront = form.role === "front";
   const showAdvisor = form.role === "admin" || form.role === "advisor";
   const needsOffice = isFront || form.is_assessor;
+  // 停用的办公室不再作为新授权选项；已有账号的停用授权在上方列表中显示。
+  const activeLocations = locations.filter((l) => l.active !== false);
+  const primary = primaryFirst(form.office_ids, locations)[0];
 
   function changeRole(role: Role) {
     setForm((current) => applyRole(current, role));
@@ -172,13 +176,14 @@ export default function UserCreateForm({
         <div className="grid gap-1.5">
           <span className="text-sm font-medium leading-none">办公室{needsOffice ? "（至少一个）" : "（可选）"}</span>
           <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
-            {locations.map((l) => (
+            {activeLocations.map((l) => (
               <label key={l.id} className="flex items-center gap-2 text-sm">
                 <input
                   type="checkbox"
                   className="h-4 w-4 accent-ink"
                   checked={form.office_ids.includes(l.id)}
                   disabled={busy}
+                  aria-label={"办公室：" + l.name}
                   onChange={(event) => setForm((current) => ({
                     ...current,
                     office_ids: event.target.checked
@@ -186,11 +191,16 @@ export default function UserCreateForm({
                       : current.office_ids.filter((id) => id !== l.id),
                   }))}
                 />
-                <span>{l.name}</span>
+                <span className={cn(form.office_ids.includes(l.id) && l.id === primary && "font-semibold")}>{l.name}</span>
+                {l.id === primary ? (
+                  <span className="border border-line px-1 text-[10.5px] leading-4 text-mute">主</span>
+                ) : null}
               </label>
             ))}
           </div>
-          <p className="text-xs text-mute">研究院主办公室为上海。当前账号主办公室：{locations.find((l) => l.id === primaryFirst(form.office_ids, locations)[0])?.name || "未设置"}。其他授权办公室需单独排班。</p>
+          <p className="text-xs text-mute">
+            主办公室：{activeLocations.find((l) => l.id === primary)?.name || "未设置"}。研究院主办公室为上海，未授权上海时取先勾选的一间。其他授权办公室需单独排班。
+          </p>
         </div>
 
         <label className="flex items-center gap-2 text-sm">

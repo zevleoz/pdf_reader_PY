@@ -9,7 +9,7 @@ type Props = {
   limited: boolean;
   meId: number;
   busyIds: ReadonlySet<number>;
-  locations: { id: number; name: string }[];
+  locations: { id: number; name: string; active?: boolean }[];
   onRole: (user: UserRow, role: Role) => void;
   onOffice: (user: UserRow, officeIds: number[]) => void;
   onAssessor: (user: UserRow, checked: boolean) => void;
@@ -65,7 +65,7 @@ function Check({
   );
 }
 
-function LimitedTable({ users, meId, busyIds, onM1 }: Pick<Props, "users" | "meId" | "busyIds" | "onM1">) {
+function LimitedTable({ users, meId, busyIds, onM1, onM1Admin }: Pick<Props, "users" | "meId" | "busyIds" | "onM1" | "onM1Admin">) {
   return (
     <Table>
       <TableHeader>
@@ -74,6 +74,7 @@ function LimitedTable({ users, meId, busyIds, onM1 }: Pick<Props, "users" | "meI
           <TableHead>显示名</TableHead>
           <TableHead>角色</TableHead>
           <TableHead>心有灵析</TableHead>
+          <TableHead>心有灵析管理</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -82,7 +83,7 @@ function LimitedTable({ users, meId, busyIds, onM1 }: Pick<Props, "users" | "meI
           return (
             <TableRow key={user.id}>
               <TableCell className="break-words font-semibold">{user.username}</TableCell>
-              <TableCell className="break-words">{user.display_name || "—"}</TableCell>
+              <TableCell className="whitespace-nowrap">{user.display_name || "—"}</TableCell>
               <TableCell>{ROLE_LABEL[user.role] || user.role}</TableCell>
               <TableCell>
                 <Check
@@ -91,6 +92,15 @@ function LimitedTable({ users, meId, busyIds, onM1 }: Pick<Props, "users" | "meI
                   label="心有灵析"
                   ariaLabel={"心有灵析：" + user.username}
                   onChange={(checked) => onM1(user, checked)}
+                />
+              </TableCell>
+              <TableCell>
+                <Check
+                  checked={user.m1_admin === 1}
+                  disabled={!canToggle || user.m1_access !== 1 || busyIds.has(user.id)}
+                  label="心有灵析管理"
+                  ariaLabel={"心有灵析管理：" + user.username}
+                  onChange={(checked) => onM1Admin(user, checked)}
                 />
               </TableCell>
             </TableRow>
@@ -105,7 +115,7 @@ export default function UserTable(props: Props) {
   const { users, limited, meId, busyIds, locations, onRole, onOffice, onAssessor, onScope, onDetail, onM1, onM1Admin, onToggleActive, onResetPassword, onEditAdvisor, onDelete } = props;
 
   if (limited) {
-    return <LimitedTable users={users} meId={meId} busyIds={busyIds} onM1={onM1} />;
+    return <LimitedTable users={users} meId={meId} busyIds={busyIds} onM1={onM1} onM1Admin={onM1Admin} />;
   }
 
   return (
@@ -132,10 +142,11 @@ export default function UserTable(props: Props) {
           const admin = user.role === "admin";
           const active = Boolean(user.is_active);
           const m1AdminEditable = user.role === "advisor" && user.m1_access === 1;
+          const hiddenOffices = userOfficeIds(user).filter((id) => !locations.some((l) => l.id === id));
           return (
             <TableRow key={user.id}>
               <TableCell className="whitespace-nowrap font-semibold">{user.username}</TableCell>
-              <TableCell className="break-words">{user.display_name || "—"}</TableCell>
+              <TableCell className="whitespace-nowrap">{user.display_name || "—"}</TableCell>
               <TableCell>
                 <select
                   className={ROW_CONTROL_CLASS}
@@ -151,9 +162,11 @@ export default function UserTable(props: Props) {
                 </select>
               </TableCell>
               <TableCell>
-                <div className="flex flex-wrap gap-x-2 gap-y-1">
+                <div className="flex flex-col items-start gap-1">
                   {locations.map((l) => {
                     const checked = userOfficeIds(user).includes(l.id);
+                    const primary = l.id === user.office_id;
+                    const inactive = l.active === false;
                     return (
                       <label key={l.id} className={cn("flex items-center gap-1 whitespace-nowrap text-[12.5px]", busy && "text-mute")}>
                         <input
@@ -169,11 +182,18 @@ export default function UserTable(props: Props) {
                               : userOfficeIds(user).filter((id) => id !== l.id),
                           )}
                         />
-                        <span>{l.name}{l.id === user.office_id ? "（主）" : ""}</span>
+                        <span className={cn(primary && "font-semibold")}>{l.name}</span>
+                        {primary ? (
+                          <span className="border border-line px-1 text-[10.5px] leading-4 text-mute">主</span>
+                        ) : null}
+                        {inactive && checked ? <span className="text-[10.5px] leading-4 text-attention">停用</span> : null}
                       </label>
                     );
                   })}
                   {userOfficeIds(user).length === 0 ? <span className="text-[12px] text-mute">未绑定</span> : null}
+                  {hiddenOffices.length ? (
+                    <span className="text-[11px] leading-4 text-mute">另有 {hiddenOffices.length} 间未在本列表</span>
+                  ) : null}
                 </div>
               </TableCell>
               <TableCell>
@@ -185,7 +205,7 @@ export default function UserTable(props: Props) {
                   onChange={(checked) => onAssessor(user, checked)}
                 />
               </TableCell>
-              <TableCell className="break-words">{user.advisor_name || "—"}</TableCell>
+              <TableCell className="whitespace-nowrap">{user.advisor_name || "—"}</TableCell>
               <TableCell>
                 <select
                   className={ROW_CONTROL_CLASS}
