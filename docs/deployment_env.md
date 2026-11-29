@@ -48,6 +48,7 @@
 | `FT_LLM_BASE_URL` | 选 | OpenAI 兼容端点，缺省 `https://dashscope.aliyuncs.com/compatible-mode/v1`；调用路径为 `{BASE_URL}/chat/completions` |
 | `FT_LLM_MODEL` | 选 | First Touch 文本 AI 模型，缺省 `qwen-plus` |
 | `WORKBENCH_PRIMARY_ADMIN_USER_ID` | 选 | 主管理员账号的稳定 `users.id`。该账号即使绑定顾问姓名，工作台首次进入也默认「全部事项」；JSN 及其他绑定顾问的账号仍默认「我的学生」。留空不启用 |
+| `ASSESSOR_OPT_IN_USERNAME` | 选 | 默认不可约、主动开放时段的测评师登录名。默认 `jsn`，匹配时忽略大小写。已保存的时段仍按原设置生效。 |
 
 > 已移除：`FIRST_TOUCH_DIRECTORY_TOKEN`、`CRM_INTEGRATION_TOKEN` 与 `YUGUO_*`
 > 不再被任何代码读取（Yuguo/CRM 集成已下线）；若 `.env.production` 仍保留这些值可安全清除。

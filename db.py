@@ -1890,11 +1890,17 @@ def get_student_bookings(student_id: int) -> List[Dict[str, Any]]:
         return out
 
 
-def _authorized_assessor_ids(sess: Session, location_id: int) -> List[int]:
-    """该办公室被授权且启用的测评师 id；未迁移库按空处理（沿用原容量）。"""
+def assessor_default_available(username: str) -> bool:
+    """JSN 需主动开放时段。登录名可按部署配置，显示名不参与匹配。"""
+    opt_in = os.environ.get("ASSESSOR_OPT_IN_USERNAME", "jsn").strip().casefold()
+    return not opt_in or username.casefold() != opt_in
+
+
+def _authorized_assessor_defaults(sess: Session, location_id: int) -> Dict[int, bool]:
+    """该办公室的启用测评师及其默认可约状态。"""
     try:
         rows = sess.execute(
-            select(User.id)
+            select(User.id, User.username)
             .join(UserOffice, UserOffice.user_id == User.id)
             .where(UserOffice.office_id == int(location_id),
                    User.is_assessor == 1, User.is_active == 1,
@@ -1902,39 +1908,45 @@ def _authorized_assessor_ids(sess: Session, location_id: int) -> List[int]:
             .order_by(User.display_name, User.id)).all()
     except OperationalError:
         sess.rollback()
-        return []
-    return [int(r[0]) for r in rows]
+        return {}
+    return {int(uid): assessor_default_available(username) for uid, username in rows}
 
 
-def _assessor_declines(sess: Session, assessor_ids: List[int], location_id: int,
-                       start: date, end: date):
+def _assessor_overrides(sess: Session, assessor_ids: List[int], location_id: int,
+                        start: date, end: date):
     return sess.execute(select(AssessorAvailability.date, AssessorAvailability.time_slot,
-                               AssessorAvailability.assessor_id).where(
+                               AssessorAvailability.assessor_id, AssessorAvailability.is_available).where(
         AssessorAvailability.assessor_id.in_(assessor_ids),
         AssessorAvailability.location_id == location_id,
-        AssessorAvailability.date.between(start, end),
-        AssessorAvailability.is_available == 0))
+        AssessorAvailability.date.between(start, end)))
 
 
 def _assessor_ids_available(sess: Session, location_id: int, appt: datetime) -> List[int]:
-    ids = _authorized_assessor_ids(sess, location_id)
-    if not ids:
+    defaults = _authorized_assessor_defaults(sess, location_id)
+    if not defaults:
         return []
     day, slot = appt.date(), appt.strftime("%H:%M")
-    declined = {aid for _, time_slot, aid in _assessor_declines(sess, ids, location_id, day, day)
-                if time_slot == slot}
-    return [aid for aid in ids if aid not in declined]
+    for _, time_slot, aid, available in _assessor_overrides(sess, list(defaults), location_id, day, day):
+        if time_slot == slot:
+            defaults[aid] = bool(available)
+    return [aid for aid, available in defaults.items() if available]
 
 
 def _unanimous_assessor_closures(sess: Session, start: date, end: date, location_id: int):
-    """Only an explicit decline by every eligible teacher closes an office slot."""
-    ids = _authorized_assessor_ids(sess, location_id)
-    if not ids:
+    """Close an office slot when it has eligible teachers and none are available."""
+    defaults = _authorized_assessor_defaults(sess, location_id)
+    if not defaults:
         return set()
-    declines = defaultdict(set)
-    for day, slot, assessor in _assessor_declines(sess, ids, location_id, start, end):
-        declines[day, slot].add(assessor)
-    return {cell for cell, teachers in declines.items() if len(teachers) == len(ids)}
+    base = sum(defaults.values())
+    changes = defaultdict(int)
+    for day, slot, assessor, available in _assessor_overrides(sess, list(defaults), location_id, start, end):
+        changes[day, slot] += bool(available) - defaults[assessor]
+    return {
+        (day, slot)
+        for day in (start + timedelta(days=i) for i in range((end - start).days + 1))
+        for slot in TIME_SLOTS
+        if base + changes.get((day, slot), 0) == 0
+    }
 
 
 def effective_slot_capacity(location_id: Optional[int], appt: datetime,
@@ -2112,7 +2124,8 @@ def assign_booking_assessor(booking_id: int, assessor_id: int) -> None:
             AssessorAvailability.location_id == location_id,
             AssessorAvailability.date == day,
             AssessorAvailability.time_slot == slot)).first()
-        if row is not None and not row[0]:
+        available = bool(row[0]) if row is not None else assessor_default_available(user.username)
+        if not available:
             raise ValueError("该测评师此时间不可约")
         conflict = sess.execute(select(Booking.id).where(
             Booking.assessor_id == int(assessor_id),
@@ -2134,7 +2147,7 @@ def list_assessor_availability(assessor_id: int, start: date, days: int = 14,
                                location_id: Optional[int] = None) -> Dict[str, Dict[str, bool]]:
     """测评师 [start, start+days) 的可约状态。
 
-    指定办公室时，未标记不可约的时段默认开放；
+    指定办公室时，未设置的时段使用该账号的默认状态；
     未指定时沿用旧行为，只返回已有记录。
     """
     end = start + timedelta(days=days - 1)
@@ -2151,12 +2164,14 @@ def list_assessor_availability(assessor_id: int, start: date, days: int = 14,
             record.setdefault(r.date.isoformat(), {})[r.time_slot] = bool(r.is_available)
         if location_id in (None, ""):
             return record
+        username = sess.scalar(select(User.username).where(User.id == int(assessor_id)))
+        default = assessor_default_available(username or "")
         out: Dict[str, Dict[str, bool]] = {}
         for offset in range(days):
             d = start + timedelta(days=offset)
             values = dict(record.get(d.isoformat(), {}))
             for slot in TIME_SLOTS:
-                values.setdefault(slot, True)
+                values.setdefault(slot, default)
             out[d.isoformat()] = values
         return out
 
@@ -2179,6 +2194,8 @@ def set_assessor_availability(assessor_id: int, location_id: Optional[int], day:
         if not office or not office.active or not sess.get(UserOffice, (assessor.id, office.id)):
             raise PermissionError("无权使用该办公室")
         for item in slots:
+            if not isinstance(item, dict) or not isinstance(item.get("is_available"), bool):
+                raise ValueError("is_available 必须是布尔值")
             slot = str(item.get("time_slot") or "")
             if slot not in TIME_SLOTS:
                 raise ValueError("时间不在可预约时段内")
@@ -3833,7 +3850,9 @@ def create_user(username: str, password: str, role: str,
                 authorized.append(oid)
     elif office is not None:
         authorized = [office]
-    if office is not None and office not in authorized:
+    if office is not None:
+        if office in authorized:
+            authorized.remove(office)
         authorized.insert(0, office)
     if role == "front" and not authorized:
         raise ValueError("前台账号需要绑定办公室")

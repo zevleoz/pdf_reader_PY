@@ -137,18 +137,78 @@ def test_assessor_cannot_edit_unauthorized_office(world):
     assert missing.status_code == 400 and "办公室" in missing.get_json()["error"]
 
 
-def test_multi_office_assessor_must_pick_office(world):
+def test_multi_office_assessor_starts_at_primary_office(world):
     client = world["app"].test_client()
-    login(client, world["chen"], "advisor", "陈老师", office_id=world["sh"])
+    _db.set_user_offices(world["chen"], [world["sh"], world["sz"]], primary_id=world["sz"])
+    login(client, world["chen"], "advisor", "陈老师", office_id=world["sz"])
+    day = tools_bp._booking_now().date()
+    _db.set_assessor_availability(world["chen"], world["sz"], day,
+                                  [{"time_slot": "10:00", "is_available": False}])
     listed = client.get("/api/assessor/availability").get_json()
     assert {o["id"] for o in listed["offices"]} == {world["sh"], world["sz"]}
     assert listed["requires_office"] is True
-    assert listed["availability"] == {}
+    assert listed["office_id"] == world["sz"]
+    assert listed["default_available"] is True
+    assert listed["availability"][day.isoformat()]["10:00"] is False
 
-    picked = client.get(f"/api/assessor/availability?location_id={world['sz']}").get_json()
-    assert picked["office_id"] == world["sz"]
-    day = date.today().isoformat()
-    assert picked["availability"][day]["10:00"] is True
+    picked = client.get(f"/api/assessor/availability?location_id={world['sh']}").get_json()
+    assert picked["office_id"] == world["sh"]
+    assert picked["availability"][day.isoformat()]["10:00"] is True
+
+
+def test_jsn_opts_in_by_day_and_never_blocks_other_available_mentors(world, monkeypatch):
+    monkeypatch.delenv("ASSESSOR_OPT_IN_USERNAME", raising=False)
+    main, other = world["sz"], world["sh"]
+    jsn = _db.create_user("JSN", "pw", "advisor", advisor_name="JSN",
+                          is_assessor=1, office_id=main, office_ids=[other, main])
+    _db.update_user(world["chen"], is_assessor=0)
+    _db.update_user(world["admin"], is_assessor=0)
+    student_day = tools_bp._booking_now().date() + timedelta(days=1)
+    day = student_day.isoformat()
+    mentor = world["app"].test_client()
+    login(mentor, jsn, "advisor", "JSN", office_id=main)
+    staff = world["app"].test_client()
+    login(staff, world["admin"])
+    public = world["app"].test_client()
+
+    own = mentor.get(f"/api/assessor/availability?start={day}&days=2").json
+    assert own["office_id"] == main and own["default_available"] is False
+    assert all(not value for slots in own["availability"].values() for value in slots.values())
+    main_url = f"/api/availability?date={day}&loc={main}"
+    other_url = f"/api/availability?date={day}&loc={other}"
+    assert not any(slot["is_available"] for slot in public.get(main_url).json["slots"])
+    assert all(slot["is_available"] for slot in public.get(other_url).json["slots"])
+    assert staff_booking(staff, main, "不可约时段", day=student_day).status_code == 409
+
+    def set_day(office, available):
+        return mentor.post("/api/assessor/availability", json={
+            "date": day, "location_id": office,
+            "slots": [{"time_slot": slot, "is_available": available} for slot in _db.TIME_SLOTS],
+        })
+
+    opened = set_day(main, True)
+    assert opened.status_code == 200
+    assert all(opened.json["availability"][day].values())
+    bad = mentor.post("/api/assessor/availability", json={
+        "date": day, "location_id": main,
+        "slots": [{"time_slot": "10:00", "is_available": False},
+                  {"time_slot": "10:30", "is_available": "false"}],
+    })
+    assert bad.status_code == 400
+    assert all(_db.list_assessor_availability(jsn, student_day, 1, main)[day].values())
+    assert all(slot["is_available"] for slot in public.get(main_url).json["slots"])
+    booking = staff_booking(staff, main, "主动开放后预约", day=student_day)
+    bid = booking.json["booking_id"]
+    assert jsn in candidate_ids(staff, bid)
+    other_booking = staff_booking(staff, other, "其他测评师可约", day=student_day)
+    assert jsn not in candidate_ids(staff, other_booking.json["booking_id"])
+    assert staff.post(f"/api/booking/{other_booking.json['booking_id']}/assign",
+                      json={"assessor_id": jsn}).status_code == 400
+
+    closed = set_day(main, False)
+    assert closed.status_code == 200
+    assert not any(closed.json["availability"][day].values())
+    assert jsn not in candidate_ids(staff, bid)
 
 
 def test_public_capacity_uses_office_limit_without_leaking_names(world):

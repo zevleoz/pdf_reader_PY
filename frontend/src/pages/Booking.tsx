@@ -74,6 +74,7 @@ function Dots({ n, cap }: { n: number; cap: number }) {
 
 export default function Booking() {
   const boot = useBoot();
+  const mainOfficeId = boot.user.office_id;
   const isAdmin = boot.user.role === "admin";
   const canBook = boot.user.role === "admin" || boot.user.role === "advisor";
   const [params, setParams] = useSearchParams();
@@ -111,11 +112,13 @@ export default function Booking() {
   React.useEffect(() => {
     getJSON<{ locations: Loc[] }>("/api/locations")
       .then((r) => {
-        setLocs(r.locations || []);
-        if (r.locations?.length) setLocId((cur) => cur ?? shanghaiOfficeId(r.locations) ?? r.locations[0].id);
+        const locations = r.locations || [];
+        setLocs(locations);
+        const mainOffice = locations.find((office) => office.id === mainOfficeId);
+        setLocId((cur) => cur ?? mainOffice?.id ?? shanghaiOfficeId(locations) ?? locations[0]?.id ?? null);
       })
       .catch(() => setFailed(true));
-  }, []);
+  }, [mainOfficeId]);
 
   const loc = locs?.find((l) => l.id === locId) || null;
 
@@ -204,7 +207,7 @@ export default function Booking() {
   const emptyMessage = failed ? "无法读取最近时段"
     : !upcoming ? "正在读取时段…"
     : openUpcoming.length === 0 ? "未来两周暂无开放时段"
-    : openUpcoming.every((s) => s.capacity === 0) ? "未来两周的开放时段均已被老师标记为不可约"
+    : openUpcoming.every((s) => s.capacity === 0) ? "未来两周暂无测评师可约"
     : "未来两周暂无空位";
 
   function pickSlot(s: { date: string; time: string }) {

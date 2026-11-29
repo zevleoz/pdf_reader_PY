@@ -19,27 +19,48 @@ const STATUS: Record<string, string> = {
 
 export default function Handoff() {
   const boot = useBoot();
+  const isFront = boot.user.role === "front";
+  const mainOfficeId = isFront ? null : boot.user.office_id ?? null;
+  const [officeId, setOfficeId] = React.useState(mainOfficeId);
+  const [offices, setOffices] = React.useState<{ id: number; name: string }[]>([]);
   const [rows, setRows] = React.useState<Row[]>([]);
   const [loading, setLoading] = React.useState(true);
   const detail = React.useRef<HTMLDivElement>(null);
   const [err, setErr] = React.useState("");
   const [active, setActive] = React.useState<number | null>(null);
-  const isFront = boot.user.role === "front";
+
+  React.useEffect(() => {
+    if (isFront) return;
+    let live = true;
+    getJSON<{ locations: { id: number; name: string }[] }>("/api/locations")
+      .then(({ locations }) => {
+        if (!live) return;
+        setOffices(locations);
+        setOfficeId((current) => locations.some((office) => office.id === current) ? current : null);
+      })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, [isFront]);
 
   React.useEffect(() => {
     let live = true;
-    getJSON<{ bookings: Row[] }>("/api/handoff/bookings")
+    setLoading(true);
+    setErr("");
+    setRows([]);
+    setActive(null);
+    const query = officeId == null ? "" : "?loc=" + officeId;
+    getJSON<{ bookings: Row[] }>("/api/handoff/bookings" + query)
       .then((r) => {
         if (!live) return;
         setRows(r.bookings);
-        setActive((cur) => cur ?? (r.bookings[0]?.id || null));
+        setActive(r.bookings[0]?.id ?? null);
       })
       .catch((e) => live && setErr(errorText(e, "无法载入今日预约")))
       .finally(() => { if (live) setLoading(false); });
     return () => {
       live = false;
     };
-  }, []);
+  }, [officeId]);
 
   return (
     <div>
@@ -47,6 +68,19 @@ export default function Handoff() {
         title="今日预约"
         sub={isFront ? "只处理本次预约与 Y4 账号交接" : "确认预约信息，把账号交给家长"}
       />
+      {!isFront && offices.length > 1 ? (
+        <label className="mb-4 inline-flex items-center gap-2 text-[13px] text-mute">
+          办公室
+          <select
+            className="h-9 border border-rule bg-background px-2 text-ink"
+            value={officeId ?? ""}
+            onChange={(event) => setOfficeId(event.target.value ? Number(event.target.value) : null)}
+          >
+            <option value="">全部办公室</option>
+            {offices.map((office) => <option key={office.id} value={office.id}>{office.name}</option>)}
+          </select>
+        </label>
+      ) : null}
       {err ? <p className="py-4 text-[13px] text-attention">{err}</p> : null}
       <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_340px]">
         <div>

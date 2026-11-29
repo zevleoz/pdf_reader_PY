@@ -1305,23 +1305,29 @@ def api_assessor_availability():
         loc_id, bad = pick_location(request.args.get("location_id"))
         if bad:
             return bad
+        if loc_id is None:
+            primary = user.get("office_id")
+            loc_id = primary if primary in office_ids else office_ids[0]
         return jsonify({
             "ok": True,
             "start": start.isoformat(),
             "days": days,
             "time_slots": list(_db.TIME_SLOTS),
-            "office_id": loc_id or user.get("office_id"),
+            "office_id": loc_id,
             "offices": offices,
             "requires_office": len(offices) > 1,
+            "default_available": _db.assessor_default_available(user["username"]),
             "availability": _db.list_assessor_availability(
-                user["id"], start, days, loc_id) if loc_id else {},
+                user["id"], start, days, loc_id),
         })
-    data = request.get_json(force=True, silent=True) or {}
+    data = request.get_json(force=True, silent=True)
+    if not isinstance(data, dict):
+        return _err("请求格式错误")
     try:
         day = date.fromisoformat(str(data.get("date") or ""))
     except ValueError:
         return _err("日期格式错误")
-    slots = data.get("slots") or []
+    slots = data.get("slots", [])
     if not isinstance(slots, list):
         return _err("slots 格式错误")
     loc_id, bad = pick_location(data.get("location_id"))

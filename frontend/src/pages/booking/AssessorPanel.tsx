@@ -12,6 +12,7 @@ type Avail = {
   availability: Availability;
   offices?: { id: number; name: string }[];
   office_id?: number | null;
+  default_available?: boolean;
 };
 type Cell = { day: number; slot: number };
 type Range = { from: Cell; to: Cell; open: boolean };
@@ -34,7 +35,9 @@ export default function AssessorPanel({ onClose, onSaved }: { onClose: () => voi
   const [reload, setReload] = React.useState(0);
   const [officeId, setOfficeId] = React.useState<number | null>(null);
   const [offices, setOffices] = React.useState<{ id: number; name: string }[]>([]);
-  const [mode, setMode] = React.useState<EditMode>("close");
+  const [editMode, setMode] = React.useState<EditMode | null>(null);
+  const mode = editMode ?? "close";
+  const activeOfficeId = data?.office_id ?? officeId;
   const [status, setStatus] = React.useState("");
   const [preview, setPreview] = React.useState<Range | null>(null);
   const gesture = React.useRef<{ pointer: number; range: Range } | null>(null);
@@ -56,7 +59,7 @@ export default function AssessorPanel({ onClose, onSaved }: { onClose: () => voi
         if (!active) return;
         setData(result);
         if (result.offices?.length) setOffices(result.offices);
-        if (officeId == null && result.office_id != null) setOfficeId(result.office_id);
+        setMode((selected) => selected ?? (result.default_available === false ? "open" : "close"));
       })
       .catch((e) => { if (active) setErr(errorText(e, "无法载入可约时段")); });
     return () => { active = false; };
@@ -91,7 +94,7 @@ export default function AssessorPanel({ onClose, onSaved }: { onClose: () => voi
   }
 
   async function save(range: Range) {
-    if (!data || busy) return;
+    if (!data || busy || activeOfficeId == null) return;
     setBusy(true);
     setStatus("");
     setErr("");
@@ -106,7 +109,7 @@ export default function AssessorPanel({ onClose, onSaved }: { onClose: () => voi
     });
     const results = await Promise.allSettled(
       selected.map((payload) =>
-        postJSON<{ availability: Availability }>("/api/assessor/availability", { ...payload, location_id: officeId }),
+        postJSON<{ availability: Availability }>("/api/assessor/availability", { ...payload, location_id: activeOfficeId }),
       ),
     );
     const saved: Availability = {};
@@ -152,7 +155,8 @@ export default function AssessorPanel({ onClose, onSaved }: { onClose: () => voi
     void save(range);
   }
 
-  const officeName = offices.find((office) => office.id === officeId)?.name || "";
+  const officeName = offices.find((office) => office.id === activeOfficeId)?.name || "";
+  const dayAction = mode === "open" ? "可约" : "不可约";
   const range = md(days[0]) + " – " + md(days[6]);
   const meta = [officeName, range, busy ? "保存中…" : status].filter(Boolean).join(" · ");
 
@@ -173,16 +177,18 @@ export default function AssessorPanel({ onClose, onSaved }: { onClose: () => voi
               key={office.id}
               type="button"
               disabled={busy}
+              aria-pressed={office.id === activeOfficeId}
               onClick={() => {
-                if (office.id === officeId) return;
+                if (office.id === activeOfficeId) return;
                 cancel();
                 setData(null);
                 resetFeedback();
+                keyboardAnchor.current = null;
                 setOfficeId(office.id);
               }}
               className={cn(
                 "h-7 border px-2 text-[12.5px]",
-                office.id === officeId ? "border-ink bg-ink text-background" : "border-rule bg-background hover:bg-sunk",
+                office.id === activeOfficeId ? "border-ink bg-ink text-background" : "border-rule bg-background hover:bg-sunk",
               )}
             >
               {office.name}
@@ -196,7 +202,7 @@ export default function AssessorPanel({ onClose, onSaved }: { onClose: () => voi
             <button
               key={key}
               type="button"
-              disabled={busy}
+              disabled={busy || !data}
               aria-pressed={mode === key}
               onClick={() => { cancel(); setMode(key); setStatus(""); }}
               className={cn(
@@ -218,7 +224,7 @@ export default function AssessorPanel({ onClose, onSaved }: { onClose: () => voi
         </span>
       </div>
       <p className="mb-2 text-[12.5px] text-mute">
-        先选「设为可约」或「设为不可约」，再点按一个格子，或按住拖选一段时段；松开后按所选方式保存。
+        先选可约或不可约，再点击日期设置整天，也可以点按或拖选时段。
       </p>
       {err ? <p role="alert" className="mb-2 text-[13px] text-attention">{err}</p> : null}
       {!data ? (
@@ -237,11 +243,22 @@ export default function AssessorPanel({ onClose, onSaved }: { onClose: () => voi
             onLostPointerCapture={(event) => { if (gesture.current?.pointer === event.pointerId) cancel(); }}
           >
             <span />
-            {days.map((date) => (
-              <div key={date} className="border-b border-rule px-0.5 pb-1 text-center text-[12px] text-mute">
+            {days.map((date, day) => (
+              <button
+                key={date}
+                type="button"
+                aria-label={date + " 整天设为" + dayAction}
+                aria-disabled={busy}
+                onClick={() => {
+                  if (busy || gesture.current || !data.time_slots.length) return;
+                  keyboardAnchor.current = null;
+                  void save({ from: { day, slot: 0 }, to: { day, slot: data.time_slots.length - 1 }, open: mode === "open" });
+                }}
+                className="min-h-11 border-b border-rule px-0.5 pb-1 text-center text-[11px] leading-tight text-mute outline-offset-[-2px] hover:bg-sunk focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink aria-disabled:opacity-60"
+              >
                 {wdOf(date).slice(1)}
-                <b className="block text-[13px] text-ink sm:text-[15px]">{md(date)}</b>
-              </div>
+                <b className="block whitespace-nowrap text-[12px] text-ink underline underline-offset-2 sm:text-[14px]">{md(date)}</b>
+              </button>
             ))}
             {data.time_slots.map((time, slot) => (
               <React.Fragment key={time}>
