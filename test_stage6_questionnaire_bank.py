@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import datetime
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -191,3 +192,163 @@ def test_old_bank_page_remains_admin_advisor_only(app, world):
     assert _client(app, world.admin_id, "admin").get("/questionnaires/bank").status_code == 200
     assert _client(app, world.advisor_id, "advisor").get("/questionnaires/bank").status_code == 200
     assert _client(app, world.viewer_id, "viewer").get("/questionnaires/bank").status_code == 403
+
+
+# ---------------------------------------------------------------------------
+# 识别规则版本接口（Flash 07）
+# ---------------------------------------------------------------------------
+GOOD_RULES = {"version": 1, "rules": [
+    {"questionnaire_code": "Q-STAGE6-DEMO",
+     "when": {"all": [{"code": "013", "op": "<", "value": 5}]},
+     "reason": "焦虑偏低"}]}
+BAD_RULES = {"version": 1, "rules": [
+    {"questionnaire_code": "", "when": {"all": [{"code": "013", "op": "??", "value": 5}]}}]}
+
+
+def _student_with_report():
+    """建一个有 Y4 报告的临时学生，供试算接口读取 schema_124。"""
+    student_id = _db.create_student("规则试算学生", advisor_name="Mine")
+    _db.add_report(student_id, datetime.date.today(), "/tmp/bank-fixture.pdf",
+                   json.dumps({"schema_124": [
+                       {"code": "013", "label": "013 焦虑", "value": 3},
+                       {"code": "130", "label": "130 其常模平均数", "value": 10}]},
+                       ensure_ascii=False))
+    return student_id
+
+
+def _post(client, path, body):
+    return client.post(path, json=body, headers={"X-CSRF-Token": CSRF})
+
+
+def _save(client, rules, note=""):
+    return _post(client, "/api/questionnaires/rules", {"rules": rules, "note": note})
+
+
+def test_toggle_requires_explicit_boolean_and_never_silently_disables(app, world):
+    """漏传 active 或传非布尔值时不得改状态：旧实现把畸形请求当成停用。"""
+    admin = _client(app, world.admin_id, "admin")
+
+    assert _post(admin, "/api/questionnaires/bank/1/toggle", {}).status_code == 400
+    assert _post(admin, "/api/questionnaires/bank/1/toggle", {"active": None}).status_code == 400
+    assert _post(admin, "/api/questionnaires/bank/1/toggle", {"active": "yes"}).status_code == 400
+    assert _post(admin, "/api/questionnaires/bank/1/toggle", {"active": [0]}).status_code == 400
+    rows = admin.get("/api/questionnaires/bank").get_json()["questionnaires"]
+    assert rows[0]["is_active"] == 1
+
+
+def test_toggle_accepts_zero_and_explicit_false_string(app, world):
+    admin = _client(app, world.admin_id, "admin")
+
+    assert _post(admin, "/api/questionnaires/bank/1/toggle",
+                 {"active": "false"}).get_json() == {"ok": True, "is_active": 0}
+    assert _post(admin, "/api/questionnaires/bank/1/toggle",
+                 {"active": 1}).get_json() == {"ok": True, "is_active": 1}
+    assert _post(admin, "/api/questionnaires/bank/1/toggle",
+                 {"active": "0"}).get_json() == {"ok": True, "is_active": 0}
+
+
+def test_rules_save_returns_validation_errors_but_keeps_the_draft(app, world):
+    admin = _client(app, world.admin_id, "admin")
+
+    saved = _save(admin, BAD_RULES, "坏的草稿")
+    assert saved.status_code == 200
+    body = saved.get_json()
+    assert body["ok"] is True and body["errors"]
+    versions = admin.get("/api/questionnaires/rules").get_json()["versions"]
+    assert [v["status"] for v in versions] == ["draft"]
+
+
+def test_invalid_draft_cannot_publish_and_leaves_the_active_version(app, world):
+    admin = _client(app, world.admin_id, "admin")
+    good_id = _save(admin, GOOD_RULES, "好版本").get_json()["version_id"]
+    assert _post(admin, f"/api/questionnaires/rules/{good_id}/publish", {}).status_code == 200
+
+    bad_id = _save(admin, BAD_RULES, "坏版本").get_json()["version_id"]
+    blocked = _post(admin, f"/api/questionnaires/rules/{bad_id}/publish", {})
+    assert blocked.status_code == 400
+    assert blocked.get_json()["ok"] is False
+
+    listing = admin.get("/api/questionnaires/rules").get_json()
+    assert listing["published_id"] == good_id
+    assert {v["id"]: v["status"] for v in listing["versions"]} == {
+        good_id: "published", bad_id: "draft"}
+
+
+def test_rules_trial_defaults_to_the_published_version(app, world):
+    admin = _client(app, world.admin_id, "admin")
+    vid = _save(admin, GOOD_RULES, "待发布").get_json()["version_id"]
+    student_id = _student_with_report()
+
+    # 未发布时没有任何默认规则可用 → 明确报错，而不是拿空规则试算。
+    assert _post(admin, "/api/questionnaires/rules/try",
+                 {"student_id": student_id}).status_code == 404
+
+    assert _post(admin, f"/api/questionnaires/rules/{vid}/publish", {}).status_code == 200
+    trial = _post(admin, "/api/questionnaires/rules/try", {"student_id": student_id})
+    assert trial.status_code == 200
+    body = trial.get_json()
+    assert [h["questionnaire_code"] for h in body["hits"]] == ["Q-STAGE6-DEMO"]
+    assert body["hits"][0]["reason"] == "焦虑偏低"
+    assert body["hits"][0]["questionnaire_title"] == "演示问卷"
+    assert body["report_id"] > 0
+
+    # 显式传入的规则优先于已发布版本。
+    no_hit = _post(admin, "/api/questionnaires/rules/try", {
+        "student_id": student_id,
+        "rules": {"version": 1, "rules": [{"questionnaire_code": "Q-STAGE6-DEMO",
+                                           "when": {"all": [{"code": "013", "op": "<",
+                                                             "value": 1}]}}]}})
+    assert no_hit.get_json()["hits"] == []
+
+
+def test_rules_trial_rejects_students_without_reports(app, world):
+    admin = _client(app, world.admin_id, "admin")
+    student_id = _db.create_student("无报告学生", advisor_name="Mine")
+    resp = _post(admin, "/api/questionnaires/rules/try",
+                 {"student_id": student_id, "rules": GOOD_RULES})
+    assert resp.status_code == 404
+    assert "暂无报告" in resp.get_json()["error"]
+
+
+def test_rules_trial_respects_advisor_scope(app, world):
+    advisor = _client(app, world.advisor_id, "advisor", "Mine")
+    student_id = _student_with_report()
+    assert _post(advisor, "/api/questionnaires/rules/try",
+                 {"student_id": student_id, "rules": GOOD_RULES}).status_code == 200
+
+    other = _db.create_student("别人名下的学生", advisor_name="Other")
+    _db.add_report(other, datetime.date.today(), "/tmp/other.pdf",
+                   json.dumps({"schema_124": [{"code": "013", "label": "013 焦虑",
+                                               "value": 3}]}))
+    assert _post(advisor, "/api/questionnaires/rules/try",
+                 {"student_id": other, "rules": GOOD_RULES}).status_code == 403
+
+
+def test_rules_delete_contract(app, world):
+    admin = _client(app, world.admin_id, "admin")
+    vid = _save(admin, GOOD_RULES).get_json()["version_id"]
+    published = _save(admin, GOOD_RULES, "已发布").get_json()["version_id"]
+    assert _post(admin, f"/api/questionnaires/rules/{published}/publish", {}).status_code == 200
+
+    missing = _post(admin, "/api/questionnaires/rules/99999/delete", {})
+    assert missing.status_code == 404
+    assert missing.get_json()["error"] == "版本不存在"
+
+    kept = _post(admin, f"/api/questionnaires/rules/{published}/delete", {})
+    assert kept.status_code == 400
+    assert admin.get(f"/api/questionnaires/rules/{published}").status_code == 200
+
+    assert _post(admin, f"/api/questionnaires/rules/{vid}/delete", {}).status_code == 200
+    assert admin.get(f"/api/questionnaires/rules/{vid}").status_code == 404
+
+
+def test_rule_reads_allow_viewer_but_writes_are_admin_only(app, world):
+    viewer = _client(app, world.viewer_id, "viewer")
+    advisor = _client(app, world.advisor_id, "advisor")
+    assert viewer.get("/api/questionnaires/rules").status_code == 200
+    assert advisor.get("/api/questionnaires/rules").status_code == 200
+
+    for client in (viewer, advisor):
+        assert _save(client, GOOD_RULES).status_code == 403
+        assert _post(client, "/api/questionnaires/rules/1/publish", {}).status_code == 403
+        assert _post(client, "/api/questionnaires/rules/1/delete", {}).status_code == 403

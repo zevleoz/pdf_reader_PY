@@ -3815,7 +3815,11 @@ def create_user(username: str, password: str, role: str,
     student_scope, detail_level, m1_access = _clean_account_settings(
         student_scope, detail_level, m1_access)
     account = _account_values_to_store(role, advisor_name, student_scope, detail_level, m1_access)
-    account["m1_admin"] = _clean_m1_admin(m1_admin) if role == "advisor" else None
+    # 心有灵析权限关闭时不落管理标记，避免日后打开权限时被动获得管理身份。
+    account["m1_admin"] = (
+        effective_account_settings(role, None, None, account["m1_access"],
+                                   _clean_m1_admin(m1_admin))["m1_admin"]
+        if role == "advisor" else None)
     if role == "front":
         is_assessor = 0
     office = int(office_id) if office_id not in (None, "") else None
@@ -3927,7 +3931,10 @@ def update_user(user_id: int, password: Optional[str] = None,
             if new_role != "advisor":
                 values["m1_admin"] = None
             elif m1_admin is not None:
-                values["m1_admin"] = m1_admin
+                # 权限关闭时不保留管理标记（与心有灵析管理接口的校验一致）。
+                values["m1_admin"] = effective_account_settings(
+                    new_role, None, None, values.get("m1_access", row.m1_access),
+                    m1_admin)["m1_admin"]
             elif role is not None and role != row.role:
                 values["m1_admin"] = None
         current = sess.get(User, int(user_id))
@@ -3993,10 +4000,75 @@ def count_users_by_role(role: str) -> int:
         ).scalar() or 0)
 
 
-def delete_user(user_id: int) -> bool:
-    """物理删除用户。返回是否删除成功。"""
+# 账号自身的配置行：随账号一起清理，避免删除后 id 复用时被新账号继承。
+_USER_OWNED_TABLES = ("user_offices", "assessor_office_settings", "assessor_availability",
+                      "office_default_assessors")
+
+
+def user_references(user_id: int) -> List[str]:
+    """列出仍被业务记录引用的表（外键指向 users.id 且存在行），用于删除前拦截。
+
+    这些是历史留痕（First Touch 会谈、问卷确认、心有灵析计划协作等），级联删除会
+    丢证据；也可能因 SQLite 外键约束让删除直接失败。账号自身配置表不在其列。
+    """
+    uid = int(user_id)
+    inspector = inspect(engine)
+    tables = set(inspector.get_table_names())
+    hits: List[str] = []
     with Session(engine) as sess:
-        result = sess.execute(delete(User).where(User.id == int(user_id)))
+        for table in sorted(tables - set(_USER_OWNED_TABLES)):
+            try:
+                keys = inspector.get_foreign_keys(table)
+            except Exception:
+                continue
+            for fk in keys:
+                if (fk.get("referred_table") or "") != "users":
+                    continue
+                target_cols = fk.get("referred_columns") or []
+                for local_col, target_col in zip(fk.get("constrained_columns") or [],
+                                                 target_cols):
+                    if target_col != "id":
+                        continue
+                    count = sess.execute(
+                        text(f'SELECT COUNT(*) FROM "{table}" WHERE "{local_col}" = :uid'),
+                        {"uid": uid}).scalar()
+                    if count:
+                        hits.append(table)
+    return hits
+
+
+def has_unfinished_bookings(user_id: int) -> bool:
+    """该账号是否还有未取消且未开始的预约（删除测评师前必须改派）。"""
+    with Session(engine) as sess:
+        future = sess.execute(
+            select(func.count()).select_from(Booking).where(
+                Booking.assessor_id == int(user_id),
+                Booking.status != "cancelled",
+                Booking.appointment_time >= datetime.now(),
+            )).scalar()
+        return bool(future)
+
+
+def delete_user(user_id: int) -> bool:
+    """物理删除用户。返回是否删除成功。
+
+    仍被业务记录引用或还有未来预约时抛 ``ValueError``，提示改为停用；否则一并清理
+    账号自身的办公室授权、测评师排班与默认测评师配置后再删除。
+    """
+    uid = int(user_id)
+    if user_references(uid):
+        raise ValueError("该账号已有 First Touch、问卷或心有灵析业务记录，无法删除；请改为停用")
+    if has_unfinished_bookings(uid):
+        raise ValueError("该账号还有未完成的预约，请先在预约管理中改派后再删除")
+    with Session(engine) as sess:
+        sess.execute(delete(UserOffice).where(UserOffice.user_id == uid))
+        sess.execute(delete(AssessorOfficeSetting).where(
+            AssessorOfficeSetting.assessor_id == uid))
+        sess.execute(delete(AssessorAvailability).where(
+            AssessorAvailability.assessor_id == uid))
+        sess.execute(delete(OfficeDefaultAssessor).where(
+            OfficeDefaultAssessor.assessor_id == uid))
+        result = sess.execute(delete(User).where(User.id == uid))
         sess.commit()
         return result.rowcount > 0
 

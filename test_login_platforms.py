@@ -89,7 +89,8 @@ def test_login_page_content(app):
     resp = app.test_client().get("/login")
     assert resp.status_code == 200
     html = resp.get_data(as_text=True)
-    assert "账号由管理员开通" in html
+    assert "员工登录" in html
+    assert "联系管理员开通或重置" in html
     assert "/student/login" in html
     assert "login_crest_white.png" in html
     assert "学生画像中心" not in html
@@ -189,14 +190,14 @@ def test_crest_file_exists_and_is_not_gitignored():
 
 
 # ── 10. 侧栏「所有平台」 ──────────────────────────────────────
-def test_sidebar_all_platforms_for_admin_only(app, world, monkeypatch):
-    monkeypatch.setattr("pipeline.compute_stages", lambda advisor=None: {})
-
-    admin_students = _client(app, world.admin_id, "admin")
-    assert "所有平台" in admin_students.get("/students").get_data(as_text=True)
-    admin_m1 = _client(app, world.admin_id, "admin")
-    assert "所有平台" in admin_m1.get("/m1").get_data(as_text=True)
-
+def test_staff_shell_platform_switch_respects_platform_access(app, world):
+    admin = _client(app, world.admin_id, "admin")
     viewer = _client(app, world.viewer_id, "viewer")
-    assert "所有平台" not in viewer.get("/students").get_data(as_text=True)
+    assert {card["key"] for card in admin.get("/api/app/boot").get_json()["platforms"]} == {
+        "profiling", "m1",
+    }
+    assert [card["key"] for card in viewer.get("/api/app/boot").get_json()["platforms"]] == [
+        "profiling",
+    ]
+    assert admin.get("/m1").status_code == 200
     assert viewer.get("/m1").status_code == 403

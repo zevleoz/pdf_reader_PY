@@ -420,7 +420,7 @@ def api_plan_file_upload(plan_id: int):
     try:
         text = extract_upload(filename, data)
     except UploadError as exc:
-        return _err(exc.message, exc.status_code)
+        return _err(exc.message, exc.status)
     target_dir = pstore.plan_upload_dir(plan["id"])
     sources._assert_outside_static(target_dir)
     target_dir.mkdir(parents=True, exist_ok=True)

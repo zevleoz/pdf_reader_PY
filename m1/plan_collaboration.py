@@ -49,6 +49,10 @@ IDEMPOTENCY_RE = re.compile(r"^[A-Za-z0-9._:-]{8,128}$")
 
 TEAM_ROLES = ("primary", "co_mentor")
 PRESENCE_STATES = ("viewing", "editing", "saving", "saved", "conflict", "offline")
+# 同一账号多标签页合并成一行时，按固定优先级取最“忙”的状态，
+# 避免结果随 last_seen 排序变化（旧标签页的 editing 盖住新标签页的 saving）。
+PRESENCE_STATE_RANK = {"offline": 0, "viewing": 1, "saved": 2,
+                       "editing": 3, "saving": 4, "conflict": 5}
 PLAN_SECTIONS = {"header", "durations", "brief", "inputs", "personal", "goals"}
 PARENT_SECTIONS = {"parent.intro", "parent.transition", "parent.practice_options",
                    "parent.practice", "parent.family", "parent.family_seen",
@@ -1093,7 +1097,8 @@ def _snapshot_in_session(sess: Session, plan: Dict[str, Any], user: Dict[str, An
             found["tabs"] += 1
             if item["editing_section"] and not found["editing_section"]:
                 found["editing_section"] = item["editing_section"]
-            if item["state"] in ("editing", "saving", "conflict"):
+            if PRESENCE_STATE_RANK.get(item["state"], 0) > \
+                    PRESENCE_STATE_RANK.get(found["state"], 0):
                 found["state"] = item["state"]
             if (row.last_seen_at or now) > (found.get("_seen") or now):
                 found["last_seen"] = item["last_seen"]
@@ -1221,7 +1226,7 @@ def add_team_member(student_id: int, member_id: int, actor: Dict[str, Any]) -> D
             pstore.M1Plan.student_id == int(student_id),
             pstore.M1Plan.mentor_user_id == int(member_id)).limit(1)).scalars().first()
         if primary is not None:
-            raise ValueError("该导师已是这份计划的负责导师")
+            raise UnknownUser("该导师已是这份计划的负责导师")
         existing = _team_row(sess, student_id, member_id)
         if existing is not None:
             result = _team_view_in_session(sess, student_id)
@@ -1249,6 +1254,8 @@ def remove_team_member(student_id: int, member_id: int,
         raise PermissionDenied("只有管理员可以管理团队")
     with Session(pstore._engine()) as sess:
         _writer(sess)
+        if sess.get(_db.Student, int(student_id)) is None:
+            raise pstore.NotFound("学生不存在")
         row = _team_row(sess, student_id, member_id)
         if row is None:
             result = _team_view_in_session(sess, student_id)

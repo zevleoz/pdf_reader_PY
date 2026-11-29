@@ -154,6 +154,10 @@ def api_create_assignment():
         qid = q["id"] if q else None
     if not qid:
         return _err("缺少 questionnaire_id（或无效 code）")
+    try:
+        qid = int(qid)
+    except (TypeError, ValueError):
+        return _err("questionnaire_id 必须是数字")
     q = qs.get_questionnaire(qid)
     if not q:
         return _err("问卷不存在", 404)
@@ -298,11 +302,28 @@ def api_bank():
     return jsonify({"ok": True, "questionnaires": items})
 
 
+def _parse_active_flag(data: dict):
+    """启停开关只接受显式布尔值（含 0/1 与 "true"/"false"）；返回 (bool, error)。
+
+    缺字段或无法识别的值一律报错：以前 ``bool(data.get("active"))`` 会把漏传字段
+    当成停用，一次畸形请求就能静默下线题库。
+    """
+    value = data.get("active")
+    if isinstance(value, bool):
+        return value, None
+    if isinstance(value, int) and value in (0, 1):
+        return bool(value), None
+    if isinstance(value, str) and value.strip().lower() in ("true", "false", "1", "0"):
+        return value.strip().lower() in ("true", "1"), None
+    return None, "active 必须是布尔值"
+
+
 @bp.route("/api/questionnaires/bank/<int:qid>/toggle", methods=["POST"])
 @role_required("admin")
 def api_bank_toggle(qid):
-    data = _json_body()
-    active = bool(data.get("active"))
+    active, err = _parse_active_flag(_json_body())
+    if err:
+        return _err(err)
     if not qs.set_questionnaire_active(qid, active):
         return _err("问卷不存在", 404)
     return jsonify({"ok": True, "is_active": 1 if active else 0})
@@ -360,7 +381,7 @@ def api_rules_validate():
 @bp.route("/api/questionnaires/rules/try", methods=["POST"])
 @role_required(*_ADMIN_ROLES)
 def api_rules_try():
-    """试算：用某生最新报告 schema_124 跑给定规则（缺省用当前 draft 或 published）。
+    """试算：用某生最新报告 schema_124 跑给定规则（未给规则时用当前已发布版本）。
 
     body {student_id, rules|rules_text?}
     """
@@ -373,11 +394,14 @@ def api_rules_try():
         st = _db.get_student(student_id)
         if not st or (st.get("advisor_name") or "") != scope:
             return _err("无权访问该学生", 403)
-    rules, err = _parse_rules_payload(data)
-    if err:
-        return _err(err)
-    if rules is None:
-        rules = qs.get_published_rules() or {}
+    if data.get("rules") is None and data.get("rules_text") is None:
+        rules = qs.get_published_rules()
+        if not rules:
+            return _err("当前没有已发布的规则，请在请求中提供 rules", 404)
+    else:
+        rules, err = _parse_rules_payload(data)
+        if err:
+            return _err(err)
 
     reports = _db.get_student_reports(student_id)
     if not reports:
@@ -417,6 +441,8 @@ def api_rules_publish(vid):
 @bp.route("/api/questionnaires/rules/<int:vid>/delete", methods=["POST"])
 @role_required("admin")
 def api_rules_delete(vid):
+    if not qs.get_rule_version(vid):
+        return _err("版本不存在", 404)
     if not qs.delete_rule_version(vid):
         return _err("仅可删除 draft 版本")
     return jsonify({"ok": True})
@@ -577,10 +603,16 @@ def link_draft(token):
     exp = t.get("expires_at")
     if exp and datetime.fromisoformat(exp) < datetime.utcnow():
         return jsonify({"ok": False, "error": "链接已过期"}), 400
-    a = qs.get_assignment(t["assignment_id"])
-    if not a or a["status"] == "submitted":
-        return jsonify({"ok": False, "error": "该问卷不可作答"}), 400
-    qs.save_draft(a["id"], _json_body().get("answers") or {})
+    return _save_student_draft(t["assignment_id"])
+
+
+def _save_student_draft(aid: int):
+    body = request.get_json(silent=True)
+    answers = body.get("answers") if isinstance(body, dict) else None
+    if not isinstance(answers, dict):
+        return _err("answers 必须是 JSON 对象")
+    if not qs.save_draft(aid, answers):
+        return _err("该问卷不可作答")
     return jsonify({"ok": True})
 
 
@@ -699,14 +731,14 @@ def student_form(aid):
     a = _student_assignment(aid)
     if not a:
         return render_template("student/message.html", title="任务不可用",
-                               message="该问卷任务不存在或不可作答。"), 404
+                               message="该问卷任务不存在或不可作答。", show_home=True), 404
     if a["status"] == "submitted":
         return render_template("student/message.html", title="问卷已提交",
-                               message="该问卷已提交，感谢作答。")
+                               message="该问卷已提交，感谢作答。", show_home=True)
     q = qs.get_questionnaire(a["questionnaire_id"], with_schema=True)
     if not q:
         return render_template("student/message.html", title="问卷不存在",
-                               message="问卷已下线，请联系顾问。"), 404
+                               message="问卷已下线，请联系顾问。", show_home=True), 404
     draft = qs.get_draft(aid)
     return _render_student_form(a, q, draft=draft.get("answers") or {},
                                 draft_updated_at=draft.get("updated_at"))
@@ -717,8 +749,7 @@ def student_form(aid):
 def student_draft(aid):
     if not _student_assignment(aid):
         return _err("任务不可用", 404)
-    qs.save_draft(aid, _json_body().get("answers") or {})
-    return jsonify({"ok": True})
+    return _save_student_draft(aid)
 
 
 @bp.route("/student/q/<int:aid>/submit", methods=["POST"])

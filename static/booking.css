@@ -1,0 +1,31 @@
+#formView { display: contents; }
+.bk-main { min-height: 60vh; }
+.bk-main:has(#doneView:not([hidden])) { display: block; max-width: 800px; }
+.bk-campus-bar:has(.bk-pinned-line) { display: block; }
+.bk-pinned-line { padding-block: 12px; }
+.booking-dates-title { border: 0; padding: 0; margin: 0 0 12px; }
+.bk-more { margin-top: 10px; }
+.bk-more summary, .bk-consent summary { cursor: pointer; color: var(--brand); font-size: 13px; }
+.bk-month-nav, .bk-submit { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.bk-month-nav { margin-top: 12px; }
+.bk-month-nav button { width: 40px; height: 40px; font-size: 21px; }
+.bk-month-nav button:disabled { opacity: .3; }
+.bk-dow { text-align: center; font-size: 12px; color: var(--muted); }
+.bk-daylabel, .bk-summary, .bk-help, .bk-hint { font-size: 13px; color: var(--ink-2); }
+.bk-daylabel { margin: -6px 0 12px; }
+.bk-field { display: grid; gap: 7px; color: var(--ink-2); font-size: 13px; }
+.bk-two, .bk-sheet { min-width: 0; }
+.bk-sheet textarea { resize: vertical; }
+.bk-consent { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; font-size: 13px; }
+.bk-consent p { max-width: 42em; }
+.bk-error { color: var(--err); margin: 0; }
+.bk-submit { flex-wrap: wrap; padding-top: 12px; border-top: 1px solid var(--hair); }
+.bk-rec-sub strong { font: inherit; }
+.bk-rec-list div { display: flex; justify-content: space-between; gap: 14px; }
+.bk-rec-list dt { color: var(--muted); }
+.bk-rec-list dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+.bk-receipt-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 20px 0 12px; }
+.bk-login-link, .nav-end a { color: var(--ink-2); text-underline-offset: 4px; }
+.bk-main button:focus-visible, .bk-main summary:focus-visible, .bk-main .inp:focus-visible {
+  outline: 2px solid var(--brand); outline-offset: 3px;
+}

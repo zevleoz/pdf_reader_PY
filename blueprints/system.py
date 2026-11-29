@@ -174,7 +174,10 @@ def api_users_delete(user_id):
         return jsonify({"ok": False, "error": "用户不存在"}), 404
     if target.get('role') == 'admin' and _db.count_users_by_role('admin') <= 1:
         return jsonify({"ok": False, "error": "至少保留一个启用的管理员"}), 400
-    _db.delete_user(user_id)
+    try:
+        _db.delete_user(user_id)
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
     invalidate_session_user(user_id)
     return jsonify({"ok": True})
 

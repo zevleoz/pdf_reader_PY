@@ -81,6 +81,20 @@
       el.hidden = !text;
     }
 
+    // 只跟随同源站内相对路径的 ?next=，其余一律回选择平台（防开放重定向）。
+    // 反斜杠与控制字符必须拒绝：浏览器会把 "/\evil.example" 规范化为 "//evil.example"。
+    function safeNext(raw) {
+      if (!raw || raw.charAt(0) !== '/' || raw.charAt(1) === '/') return '/platforms';
+      if (/[\\\u0000-\u001f\u007f]/.test(raw)) return '/platforms';
+      try {
+        var target = new URL(raw, window.location.origin);
+        if (target.origin !== window.location.origin) return '/platforms';
+        return target.pathname + target.search + target.hash;
+      } catch (e) {
+        return '/platforms';
+      }
+    }
+
     async function doLogin() {
       var username = document.getElementById('user').value.trim();
       var pwd = document.getElementById('pwd').value;
@@ -103,10 +117,8 @@
         try { data = await resp.json(); } catch (e) { data = {}; }
 
         if (resp.ok && data.ok) {
-          // 只跟随站内相对路径的 ?next=，其余一律回选择平台（防开放重定向）
           var next = new URLSearchParams(window.location.search).get('next');
-          var safe = next && next.indexOf('/') === 0 && next.indexOf('//') !== 0;
-          window.location.href = safe ? next : '/platforms';
+          window.location.href = safeNext(next);
           return;
         }
         if (resp.status === 429) {

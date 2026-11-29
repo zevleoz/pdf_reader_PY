@@ -122,6 +122,10 @@ def create_app() -> Flask:
             resp.headers['Access-Control-Max-Age'] = '600'
         return resp
 
+    @app.get("/static/<any('client.css','student.css','booking.css','booking-landscape.png','journal-landscape.png'):filename>")
+    def client_asset(filename):
+        return send_from_directory(BASE_DIR / "static", filename)
+
     @app.route("/style.css")
     def serve_style():
         """Serve shared design-system CSS from templates/style.css."""

@@ -341,7 +341,7 @@ def test_booking_page_renders_with_and_without_loc(app):
     for url in ("/booking", f"/booking?loc={_loc(BJ)}"):
         r = c.get(url)
         html = r.get_data(as_text=True)
-        assert r.status_code == 200 and "已预约" in html and "/api/locations" in html
+        assert r.status_code == 200 and "预约已确认" in html and "/api/locations" in html
         assert "fonts.googleapis" not in html and "gstatic" not in html and "http://" not in html
 
 

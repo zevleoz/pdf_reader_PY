@@ -4,14 +4,7 @@
 <script defer src="{{ url_for('questionnaires.alpine_asset') }}"></script>
 {% endblock %}
 
-{# 品牌头：顶部居中盾徽（15 指令包 §6）——仅作答页覆盖，login/home 沿用默认壳头 #}
-{% block header %}
-<header class="q-head">
-  <img class="q-shield" src="/branding/logo_red.png" alt="凭远教育"
-       onerror="this.style.display='none'" />
-  <div class="q-head-name q-form-name">{{ questionnaire.title }}</div>
-</header>
-{% endblock %}
+{% block main_class %}st-wizard{% endblock %}
 
 {% block content %}
 {# 向导数据源：schema 步进序列 + 两源草稿（本机 localStorage 与服务端 response_drafts）
@@ -21,65 +14,81 @@
 <div class="q-wrap" x-data="wizard()" x-cloak
      @keydown.window="onKey($event)">
 
-  {# 提交失败 / 断网横幅（顶部固定细条，非 alert） #}
-  <div class="q-banner" x-show="banner" x-cloak>
+  <div class="wz-bar st-progress" x-show="state === 'form'" aria-hidden="true">
+    <i :style="'width:' + pct + '%'"></i>
+  </div>
+  <div class="wz-banner is-err" x-show="banner" role="alert">
     <span x-text="banner"></span>
-    <button type="button" class="q-btn q-btn-mini" x-show="canRetry" @click="retry()">重试</button>
+    <button type="button" x-show="canRetry && !busy" @click="retry()">重试提交</button>
   </div>
-  <div class="q-banner is-warn" x-show="!banner && netOffline" x-cloak>
-    网络连接已断开，答案会继续保存在本机
-  </div>
-  <div class="q-progress" x-show="state === 'form'" aria-hidden="true">
-    <span :style="'width:' + pct + '%'"></span>
-  </div>
+  <div class="wz-banner is-warn" x-show="!banner && netOffline" role="status"
+       x-text="lsOk ? '当前离线，答案会继续保存在本机。' : '当前离线，恢复连接后可继续同步。'"></div>
 
-  {# 同步状态指示器（右上角常驻小字） #}
-  <div class="q-bar">
+  <div class="wz-util" x-show="state === 'form'">
     {% if not token %}
-    <a class="q-muted" href="/student/home" style="margin-right:auto; font-size:13px">← 我的问卷</a>
+    <a class="btn-link st-back" href="{{ url_for('questionnaires.student_home') }}">← 我的问卷</a>
     {% endif %}
-    <span class="q-sync" :class="'is-' + sync" role="status">
-      <span class="q-dot"></span><span x-text="syncText"></span>
-    </span>
+    <div class="st-wizard-tools">
+      <button type="button" id="st-map-toggle" class="btn-link" aria-controls="st-question-map"
+              :aria-expanded="mapOpen" @click="mapOpen = !mapOpen"
+              x-text="'总览 (' + answeredCount + '/' + total + ')'"></button>
+      <span class="wz-sync" :class="{ 'is-off': sync === 'offline' }" role="status">
+        <i aria-hidden="true"></i><span x-text="syncText"></span>
+      </span>
+    </div>
   </div>
 
-  <div class="q-note" x-show="restoreNote" x-cloak x-text="restoreNote"></div>
+  <section id="st-question-map" class="wz-map" x-show="state === 'form' && mapOpen"
+           aria-labelledby="st-map-heading">
+    <div class="st-map-heading">
+      <h2 id="st-map-heading">题目总览</h2>
+      <button type="button" class="btn-link" @click="closeMap()">收起</button>
+    </div>
+    <div class="wz-map-grid">
+      <template x-for="(entry, index) in steps" :key="index">
+        <div class="st-map-item" x-show="entry.kind === 'q'">
+          <button type="button" :class="{ 'is-ans': hasAnswer(entry), 'is-cur': index === i }"
+                  :aria-current="index === i ? 'step' : null"
+                  :aria-label="'第 ' + entry.n + ' 题，' + (hasAnswer(entry) ? '已答' : '未答')"
+                  @click="mapOpen = false; goTo(index, index >= i ? 1 : -1)" x-text="entry.n"></button>
+        </div>
+      </template>
+    </div>
+  </section>
+
+  <p class="st-restore-note" x-show="state === 'form' && restoreNote" x-text="restoreNote"></p>
   <div class="q-sr" aria-live="polite" x-text="announce"></div>
 
-  {# 终态：提交成功 / 业务拒绝（已提交、链接失效等） #}
   <template x-if="state !== 'form'">
-    <div class="q-card q-center" style="margin-top:12px">
-      <img class="q-shield" src="/branding/logo_red.png" alt=""
-           onerror="this.style.display='none'" />
-      <h1 class="q-qtitle q-serif" style="margin-top:14px"
-          x-text="state === 'done' ? '提交成功' : '无法提交'"></h1>
-      <p class="q-muted" style="margin-top:10px"
-         x-text="state === 'done' ? doneText() : blockedMsg"></p>
-      {% if token %}
-      <a class="q-btn q-btn-ghost" style="margin-top:18px"
-         x-show="state === 'blocked' && blockedLogin" href="/student/login">前往登录</a>
-      {% else %}
-      <a class="q-btn q-btn-primary" style="margin-top:18px" href="/student/home"
-         x-text="state === 'done' && remaining > 0 ? '继续下一份' : '返回我的问卷'"></a>
-      {% endif %}
-    </div>
+    <section class="st-card status-page">
+      <h1 tabindex="-1" x-init="$el.focus()" x-text="state === 'done' ? '提交成功' : '无法提交'"></h1>
+      <p x-text="state === 'done' ? doneText() : blockedMsg"></p>
+      <div class="st-status-actions">
+        {% if token %}
+        <a class="btn-cta" x-show="state === 'blocked' && blockedLogin"
+           href="{{ url_for('questionnaires.student_login') }}">前往登录<span class="arr" aria-hidden="true"></span></a>
+        {% else %}
+        <a class="btn-cta" href="{{ url_for('questionnaires.student_home') }}">返回我的问卷<span class="arr" aria-hidden="true"></span></a>
+        {% endif %}
+      </div>
+    </section>
   </template>
 
   <template x-if="state === 'form' && step">
-    <div class="q-card" style="margin-top:12px" :class="anim">
+    <section class="st-card q-card" :class="anim">
 
       {# ── 分区说明过渡页 ─────────────────────────────────── #}
       <template x-if="step.kind === 'intro'">
         <div>
-          <div class="q-qnum">开始之前</div>
-          <h1 class="q-qtitle q-serif" tabindex="-1" x-ref="head" x-text="step.title"></h1>
-          <p class="q-muted" style="margin-top:12px; white-space:pre-line"
+          <div class="wz-folio"><span>{{ questionnaire.title }}</span></div>
+          <h1 class="wz-title" tabindex="-1" x-init="$el.focus()" x-text="step.title"></h1>
+          <p class="st-intro"
              x-text="step.intro"></p>
-          <div class="q-nav">
-            <button type="button" class="q-btn q-btn-ghost" x-show="i > 0"
-                    @click="prev()">上一步</button>
-            <div class="q-spacer"></div>
-            <button type="button" class="q-btn q-btn-primary" @click="next()">开始作答</button>
+          <div class="wz-nav">
+            <button type="button" class="btn-link" x-show="i > 0"
+                    @click="prev()">← 上一步</button>
+            <div class="wz-spacer"></div>
+            <button type="button" class="btn-cta" @click="next()">开始作答<span class="arr" aria-hidden="true"></span></button>
           </div>
         </div>
       </template>
@@ -87,34 +96,37 @@
       {# ── 单题页 ─────────────────────────────────────────── #}
       <template x-if="step.kind === 'q'">
         <div>
-          <div class="q-qnum" x-text="'第 ' + step.n + ' 题 · 共 ' + total + ' 题'"></div>
-          <h1 id="q-active-title" class="q-qtitle q-serif" tabindex="-1" x-ref="head" x-text="step.title"></h1>
-          <div class="q-req" x-show="step.required">必答</div>
-          <div class="q-err" x-show="errors[step.id]" x-text="errors[step.id]"></div>
+          <div class="wz-folio">
+            <span>{{ questionnaire.title }}</span>
+            <b x-text="'第 ' + step.n + ' / ' + total + ' 题'"></b>
+          </div>
+          <h1 id="q-active-title" class="wz-title" tabindex="-1" x-init="$el.focus()" x-text="step.title"></h1>
+          <div class="st-required" x-show="step.required">必答</div>
+          <div class="err-txt st-question-error" role="alert" x-show="errors[step.id]" x-text="errors[step.id]"></div>
 
           <template x-if="step.type === 'single'">
-            <div class="q-opts">
+            <div class="wz-opts" role="group" aria-labelledby="q-active-title">
               <template x-for="o in step.options" :key="o.value">
-                <label class="q-opt">
+                <label class="wz-opt" :class="{ 'is-picked': answers[step.id] === o.value }">
                   <input type="radio" :name="'wz-' + step.id" :value="o.value"
                          :checked="answers[step.id] === o.value"
                          @change="pick(step, $event.target.value)" />
-                  <span class="q-opt-label" x-text="o.label"></span>
-                  <span class="q-mark"></span>
+                  <span x-text="o.label"></span>
+                  <span class="wz-chk" aria-hidden="true"></span>
                 </label>
               </template>
             </div>
           </template>
 
           <template x-if="step.type === 'multi'">
-            <div class="q-opts">
+            <div class="wz-opts" role="group" aria-labelledby="q-active-title">
               <template x-for="o in step.options" :key="o.value">
-                <label class="q-opt is-multi">
+                <label class="wz-opt is-multi" :class="{ 'is-picked': isPickedMulti(step, o.value) }">
                   <input type="checkbox" :value="o.value"
                          :checked="isPickedMulti(step, o.value)"
                          @change="pickMulti(step, $event.target.value, $event.target.checked)" />
-                  <span class="q-opt-label" x-text="o.label"></span>
-                  <span class="q-mark"></span>
+                  <span x-text="o.label"></span>
+                  <span class="wz-chk" aria-hidden="true"></span>
                 </label>
               </template>
             </div>
@@ -122,9 +134,9 @@
 
           <template x-if="step.type === 'scale'">
             <div>
-              <div class="q-scale">
+              <div class="wz-scale st-scale" role="group" aria-labelledby="q-active-title">
                 <template x-for="v in scaleValues(step)" :key="v">
-                  <label>
+                  <label :class="{ 'is-picked': answers[step.id] === String(v) }">
                     <input type="radio" :name="'wz-' + step.id" :value="String(v)"
                            :checked="answers[step.id] === String(v)"
                            @change="pick(step, $event.target.value)" />
@@ -132,7 +144,7 @@
                   </label>
                 </template>
               </div>
-              <div class="q-scale-ends">
+              <div class="wz-scale-ends">
                 <span x-text="(step.scale && step.scale.min_label) || ''"></span>
                 <span x-text="(step.scale && step.scale.max_label) || ''"></span>
               </div>
@@ -140,17 +152,17 @@
           </template>
 
           <template x-if="step.type === 'text'">
-            <textarea class="q-textarea" aria-labelledby="q-active-title" rows="5" :maxlength="step.max_length || null"
+            <textarea class="inp st-textarea" aria-labelledby="q-active-title" rows="5" :maxlength="step.max_length || null"
                       x-model="answers[step.id]" @input="onChange()"></textarea>
           </template>
 
-          <div class="q-nav">
-            <button type="button" class="q-btn q-btn-ghost" x-show="i > 0"
-                    @click="prev()">上一步</button>
-            <div class="q-spacer"></div>
-            <button type="button" class="q-linkbtn" x-show="i > 0"
+          <div class="wz-nav">
+            <button type="button" class="btn-link" x-show="i > 0"
+                    @click="prev()">← 上一步</button>
+            <div class="wz-spacer"></div>
+            <button type="button" class="btn-link"
                     @click="goTo(steps.length - 1, 1)">查看汇总</button>
-            <button type="button" class="q-btn q-btn-primary" @click="next()">下一步</button>
+            <button type="button" class="btn-cta" @click="next()">下一步</button>
           </div>
         </div>
       </template>
@@ -158,35 +170,38 @@
       {# ── 检查与提交页 ───────────────────────────────────── #}
       <template x-if="step.kind === 'check'">
         <div>
-          <div class="q-qnum">检查与提交</div>
-          <h1 class="q-qtitle q-serif" tabindex="-1" x-ref="head">确认你的作答</h1>
-          <p class="q-muted" style="margin-top:12px"
-             x-text="'已完成 ' + answeredCount + ' / ' + total + ' 题'"></p>
-          <div class="q-alert" x-show="missing.length" x-cloak>
-            <span x-text="'还有 ' + missing.length + ' 题未完成'"></span>
-            <div class="q-missing">
+          <div class="wz-folio">
+            <span>检查与提交</span><b x-text="answeredCount + ' / ' + total"></b>
+          </div>
+          <h1 class="wz-title" tabindex="-1" x-init="$el.focus()">确认你的作答</h1>
+          <div class="wz-miss-wrap">
+            <p class="st-check-ready" x-show="!missing.length">所有必答题已完成，可以提交。</p>
+            <p class="err-txt" x-show="missing.length" x-text="'还有 ' + missing.length + ' 道必答题未完成。'"></p>
+            <div class="wz-miss-btns" x-show="missing.length">
               <template x-for="m in missing" :key="m.n">
                 <button type="button" @click="goTo(m.index, -1)" x-text="'第 ' + m.n + ' 题'"></button>
               </template>
             </div>
           </div>
-          <button type="button" class="q-btn q-btn-primary q-btn-wide" @click="submit()"
-                  :disabled="busy" x-text="busy ? '提交中…' : '提交问卷'"></button>
-          <p class="q-hint">提交后不可修改</p>
-          <div class="q-nav">
-            <button type="button" class="q-btn q-btn-ghost" @click="prev()">上一步</button>
+          <button type="button" class="btn-cta st-submit" @click="submit()"
+                  :disabled="busy || !!missing.length">
+            <span x-text="busy ? '提交中…' : '提交问卷'"></span><span class="arr" aria-hidden="true"></span>
+          </button>
+          <p class="st-submit-hint">提交后不可修改。</p>
+          <div class="wz-nav">
+            <button type="button" class="btn-link" @click="prev()">← 上一步</button>
           </div>
         </div>
       </template>
 
-    </div>
+    </section>
   </template>
 </div>
 
 {# ── 无 JS 降级：整页表单原生提交路径（06/07 包既有行为，原样保留） ──────
     JS 可用时由 wizard.init() 隐藏；Alpine 加载失败时它仍是可用兜底路径。 #}
 <div id="q-fallback" class="q-wrap">
-  {% if not token %}<a class="s-btn s-btn-secondary" href="{{ url_for('questionnaires.student_home') }}">返回我的问卷</a>{% endif %}
+  {% if not token %}<a class="btn-soft" href="{{ url_for('questionnaires.student_home') }}">返回我的问卷</a>{% endif %}
   <noscript>
     <div class="q-alert" style="margin-top:12px">
       当前浏览器未启用脚本增强，已为你显示完整表单（功能完全可用）。
@@ -230,7 +245,7 @@
         <div class="s-q">
           <div class="s-q-title">
             <span class="s-q-idx">{{ ns.idx }}.</span>{{ q.title }}
-            {% if q.required %}<span style="color:#D25454">*</span>{% endif %}
+            {% if q.required %}<span style="color:var(--brand)">*</span>{% endif %}
           </div>
 
           {% if q.type == 'single' %}
@@ -256,12 +271,12 @@
           <div class="s-muted" style="font-size:12.5px; margin-top:6px">
             {{ sc.min_label or sc.min }} —— {{ sc.max_label or sc.max }}
           </div>
-          <input class="s-input" type="number" name="{{ q.id }}" style="margin-top:6px"
+          <input class="inp" type="number" name="{{ q.id }}" style="margin-top:6px"
                  min="{{ sc.min }}" max="{{ sc.max }}"
                  value="{{ dv if dv is not none else '' }}" />
 
           {% else %}
-          <textarea class="s-input" name="{{ q.id }}" rows="3" style="margin-top:8px"
+          <textarea class="inp" name="{{ q.id }}" rows="3" style="margin-top:8px"
                     {% if q.max_length %}maxlength="{{ q.max_length }}"{% endif %}
           >{{ dv if dv is not none else '' }}</textarea>
           {% endif %}
@@ -271,7 +286,7 @@
     {% endfor %}
 
     <div class="s-actions">
-      <button type="submit" class="s-btn s-btn-primary" style="width:100%">提交问卷</button>
+      <button type="submit" class="btn-cta" style="width:100%">提交问卷</button>
       <div class="s-muted" style="font-size:12px; text-align:center; margin-top:8px">
         提交后不可修改
       </div>
@@ -300,6 +315,7 @@ function wizard() {
     sync: 'local',
     savedAt: '',
     anim: '',
+    mapOpen: false,
     announce: '',
     banner: '',
     canRetry: false,
@@ -384,6 +400,7 @@ function wizard() {
 
       var fb = document.getElementById('q-fallback');
       if (fb) { fb.style.display = 'none'; }
+      this.$nextTick(() => this.focusHeading());
 
       document.addEventListener('visibilitychange', function () {
         if (!document.hidden && self._queued) {
@@ -393,7 +410,7 @@ function wizard() {
       window.addEventListener('online', function () {
         self.netOffline = false;
         clearTimeout(self._retry);
-        if (self.sync === 'offline' && !self._sending) { self.sync = self.lsOk ? 'local' : 'cloud'; }
+        if (self.sync === 'offline' && !self._sending) { self.sync = 'local'; }
         if (self._queued) { self._retryIdx = 0; self.flush(); }
         /* 提交失败后恢复在线：自动重试一次，失败即交还用户手动重试 */
         if (self.canRetry && !self.autoRetried) { self.autoRetried = true; self.submit(); }
@@ -473,8 +490,8 @@ function wizard() {
       this.sync = 'cloud';
       clearTimeout(this._cloud);
       this._cloud = setTimeout(function () {
-        if (self._sending) { return; }
-        self.sync = self.lsOk ? 'local' : 'cloud';
+        if (self._sending || !self.lsOk) { return; }
+        self.sync = 'local';
       }, 1600);
     },
 
@@ -581,6 +598,10 @@ function wizard() {
       }
       this.goTo(this.i + 1, 1);
     },
+    closeMap() {
+      this.mapOpen = false;
+      this.$nextTick(function () { document.getElementById('st-map-toggle').focus(); });
+    },
     prev() {
       this.goTo(this.i - 1, -1);
     },
@@ -594,8 +615,16 @@ function wizard() {
           if (self.i !== j) { return; }
           self.anim = dir > 0 ? 'q-in-next' : 'q-in-prev';
           self.afterStep();
+          /* 同步题型的步骤会复用同一标题节点，x-init 不会再跑，这里补一次落焦 */
+          self.focusHeading();
         });
       });
+    },
+    focusHeading() {
+      var h = this.$el.querySelector('.wz-title');
+      if (h && h.focus) {
+        try { h.focus({ preventScroll: true }); } catch (e) { h.focus(); }
+      }
     },
     afterStep() {
       var s = this.step;
@@ -605,13 +634,7 @@ function wizard() {
       else { this.announce = s.title || '分区说明'; }
       var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
-      var self = this;
-      this.$nextTick(function () {
-        var h = self.$refs.head;
-        if (h && h.focus) {
-          try { h.focus({ preventScroll: true }); } catch (e) { h.focus(); }
-        }
-      });
+      /* 焦点由各步标题的 x-init 接管：新题页渲染完成即落焦，避免抢焦点时序问题 */
     },
     shakeCard() {
       var card = this.$el.querySelector('.q-card');
@@ -620,7 +643,7 @@ function wizard() {
       setTimeout(function () { card.classList.remove('q-shake'); }, 400);
     },
     focusFirstOption() {
-      var el = this.$el.querySelector('.q-opt input');
+      var el = this.$el.querySelector('.wz-opt input, .st-scale input, .st-textarea');
       if (el && el.focus) { el.focus(); }
     },
 
@@ -717,8 +740,13 @@ function wizard() {
     netFail() {
       this.canRetry = true;
       this.sync = 'offline';
-      this.banner = '提交未成功，可能是网络问题。你的答案已保存在本机，不会丢失。';
       this.persist();
+      this.banner = this.lsOk
+        ? '提交未成功，答案已保存在本机。'
+        : '提交未成功。请保留此页面，恢复网络连接后重试。';
+    },
+    focusStatus() {
+      this.$nextTick(() => this.$el.querySelector('.status-page h1')?.focus());
     },
     doneText() {
       if (this.remaining === null) { return '问卷已收到，感谢作答。你可以关闭本页了。'; }
@@ -735,10 +763,12 @@ function wizard() {
       this.canRetry = false;
       this.autoRetried = true;
       this.state = 'done';
+      this.focusStatus();
       window.scrollTo({ top: 0 });
     },
     blocked(msg) {
       this.state = 'blocked';
+      this.focusStatus();
       this.blockedMsg = msg || '该问卷当前无法提交，请联系顾问。';
       this.blockedLogin = /链接|无效|过期/.test(this.blockedMsg);
       clearTimeout(this._timer);

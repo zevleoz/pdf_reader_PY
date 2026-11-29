@@ -1,33 +1,34 @@
 {% extends "student/base.html" %}
 {% block title %}登录{% endblock %}
 {% block content %}
-<div class="s-login">
-  <h1 class="s-h1">我的问卷</h1>
-  <p class="s-muted s-intro">使用顾问发给你的账号和密码登录。</p>
-  {% if error %}
-  <div id="s-login-error" class="s-alert" role="alert">{{ error }}</div>
-  {% endif %}
-  <form method="post" action="{{ url_for('questionnaires.student_login') }}" class="s-login-form">
-    <input type="hidden" name="next" value="{{ next }}" />
-    <div class="s-field">
-      <label for="s-username">账号</label>
-      <input class="s-input" id="s-username" name="username" autocomplete="username" required
-             value="{{ username|default('') }}" autocapitalize="none" autocorrect="off" spellcheck="false"
-             {% if error %}aria-describedby="s-login-error"{% endif %} />
-    </div>
-    <div class="s-field">
-      <label for="s-password">密码</label>
-      <div class="s-password-field">
-        <input class="s-input" id="s-password" name="password" type="password"
-               autocomplete="current-password" required
-               autocapitalize="none" autocorrect="off" spellcheck="false"
-               {% if error %}aria-describedby="s-login-error"{% endif %} />
-        <button type="button" class="s-password-toggle" aria-controls="s-password"
-                onclick="const password = document.getElementById('s-password'); const show = password.type === 'password'; password.type = show ? 'text' : 'password'; this.textContent = show ? '隐藏密码' : '显示密码';">显示密码</button>
+<section class="st-card st-login-card">
+  <header class="login-heading">
+    <h1>补充问卷</h1>
+    <p>使用顾问发给你的账号与密码登录。</p>
+  </header>
+  <div class="login-fields">
+    {% if error %}
+    <p class="err-txt st-login-error" role="alert">{{ error }}</p>
+    {% endif %}
+    <form method="post" action="/student/login" class="st-login-form">
+      <input type="hidden" name="next" value="{{ next }}" />
+      <div class="field">
+        <label for="stUser">账号</label>
+        <input id="stUser" class="inp" name="username" autocomplete="username" required
+               autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="输入账号" />
       </div>
-    </div>
-    <button type="submit" class="s-btn s-btn-primary">登录</button>
-  </form>
-  <p class="s-muted s-login-help">还没有账号或忘记密码？请联系顾问获取或重置。<a href="/booking" style="margin-left:6px;text-decoration:underline;text-underline-offset:2px">家长预约入口</a></p>
-</div>
+      <div class="field">
+        <label for="stPw">密码</label>
+        <div class="pw-box">
+          <input id="stPw" class="inp" name="password" type="password" autocomplete="current-password"
+                 required autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="输入密码" />
+          <button type="button" class="pw-eye" aria-controls="stPw" aria-label="显示密码"
+                  onclick="const p=document.getElementById('stPw');const show=p.type==='password';p.type=show?'text':'password';this.textContent=show?'隐藏':'显示';this.setAttribute('aria-label',show?'隐藏密码':'显示密码');">显示</button>
+        </div>
+      </div>
+      <button type="submit" class="btn-cta">登录<span class="arr" aria-hidden="true"></span></button>
+    </form>
+    <p class="st-login-help">忘记密码请联系你的顾问重置。</p>
+  </div>
+</section>
 {% endblock %}

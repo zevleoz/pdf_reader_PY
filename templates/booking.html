@@ -4,230 +4,120 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>家长预约 · 凭远家庭研究院</title>
-  <style>
-    :root { --f-paper:#FAF7F2; --f-card:#FFFDF8; --f-ink:#211C15; --f-soft:#6B655E;
-      --f-line:#E4DED3; --f-brand:#A8312C; --f-brand-soft:#FBEFED; --f-sunk:#F3EDE4; }
-    *, *::before, *::after { box-sizing:border-box; }
-    [hidden] { display:none !important; }
-    html, body { margin:0; background:var(--f-paper); color:var(--f-ink); }
-    body { font-size:15px; line-height:1.6; -webkit-font-smoothing:antialiased;
-      font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Segoe UI",Roboto,Arial,sans-serif; }
-    button, input, select, textarea { font:inherit; color:inherit; border-radius:0; }
-    button { cursor:pointer; }
-    a { color:inherit; text-decoration:none; }
-    :focus-visible { outline:2px solid var(--f-brand); outline-offset:2px; }
+  <link rel="icon" href="/branding/logo_color.png" type="image/png" />
+  <link rel="stylesheet" href="/static/client.css" />
+  <link rel="stylesheet" href="/static/booking.css" />
 
-    .f-top { position:sticky; top:0; z-index:20; background:rgba(250,247,242,.94);
-      -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); border-bottom:1px solid var(--f-line); }
-    .f-top-in { max-width:640px; margin:0 auto; padding:10px 18px 0; display:flex; align-items:center; gap:10px; }
-    .f-top-in img { height:24px; width:auto; display:block; }
-    .f-top-in span { font-size:12px; color:var(--f-soft); letter-spacing:.08em; }
-    .f-tabs { max-width:640px; margin:0 auto; padding:0 18px; display:flex; }
-    .f-tabs a { min-height:44px; display:inline-flex; align-items:center; margin-right:20px; padding:0 1px;
-      font-size:14px; font-weight:600; color:var(--f-soft); border-bottom:3px solid transparent; }
-    .f-tabs a[aria-current="page"] { color:var(--f-brand); border-bottom-color:var(--f-brand); }
-
-    .f-wrap { max-width:640px; margin:0 auto; padding:16px 18px 40px; }
-    .f-hero { padding:8px 0 4px; }
-    .f-hero h1 { margin:0; font:650 30px/1.25 "Songti SC","STSong","Source Han Serif SC","Noto Serif SC",Georgia,serif; }
-    .f-hero p { margin:6px 0 0; color:var(--f-soft); font-size:13.5px; }
-
-    form { margin-top:12px; }
-    .f-field { display:block; margin:18px 0 14px; font-size:13.5px; font-weight:600; color:var(--f-soft); }
-    .f-field input[type=text] { display:block; width:100%; min-height:46px; margin-top:5px; padding:10px 12px;
-      border:1px solid var(--f-line); border-radius:8px; background:#fff; color:var(--f-ink);
-      font-size:16px; font-weight:400; }
-    .f-field input[type=text]:focus { border-color:var(--f-brand); outline:none; }
-    .f-req { color:var(--f-brand); }
-
-    .f-office { display:flex; align-items:center; justify-content:space-between; gap:12px;
-      padding:12px 0; border-block:1px solid var(--f-line); margin-bottom:4px;
-      font-size:14px; font-weight:600; color:var(--f-ink); }
-    .f-office select { min-width:52%; min-height:44px; padding:6px 10px; border:1px solid var(--f-line);
-      border-radius:8px; background:#fff; font-size:16px; font-weight:600; }
-    .f-office select:disabled { color:var(--f-soft); background:var(--f-sunk); }
-    .f-hint { margin:-2px 0 10px; font-size:12.5px; color:var(--f-soft); }
-
-    .f-cal { margin-top:16px; }
-    .f-cal h2 { margin:0 0 8px; font-size:14px; font-weight:700; letter-spacing:.02em; }
-    .f-week { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px; }
-    .f-day { min-height:58px; padding:4px 0 5px; border:1px solid var(--f-line); border-radius:7px;
-      background:#fff; color:var(--f-soft); font-size:11px; line-height:1.25; text-align:center;
-      display:flex; flex-direction:column; align-items:center; justify-content:center; }
-    .f-day b { display:block; font-size:16.5px; font-weight:700; color:var(--f-ink); font-variant-numeric:tabular-nums; }
-    .f-day[aria-pressed="true"] { background:var(--f-brand); border-color:var(--f-brand); color:#fff; }
-    .f-day[aria-pressed="true"] b { color:#fff; }
-    .f-day:disabled { opacity:.38; cursor:not-allowed; }
-
-    .f-more { margin-top:6px; }
-    .f-more > summary { min-height:44px; display:flex; align-items:center; gap:6px; cursor:pointer;
-      color:var(--f-brand); font-size:13.5px; font-weight:600; }
-    .f-more > summary::marker { color:var(--f-brand); }
-    .f-month-nav { display:flex; align-items:center; justify-content:space-between; gap:10px;
-      padding:4px 0 8px; }
-    .f-month-nav b { font-size:14px; font-weight:700; font-variant-numeric:tabular-nums; }
-    .f-month-nav button { width:44px; height:44px; border:1px solid var(--f-line); border-radius:8px;
-      background:#fff; font-size:18px; line-height:1; }
-    .f-month-nav button:disabled { opacity:.35; cursor:not-allowed; }
-    .f-matrix { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px; }
-    .f-dow { padding:3px 0 5px; text-align:center; font-size:11px; color:var(--f-soft); }
-    .f-cell { min-height:44px; border:1px solid var(--f-line); border-radius:6px; background:#fff;
-      font-size:13.5px; font-variant-numeric:tabular-nums; }
-    .f-cell[aria-pressed="true"] { background:var(--f-brand); border-color:var(--f-brand); color:#fff; font-weight:700; }
-    .f-cell:disabled { opacity:.3; cursor:not-allowed; }
-    .f-cell.is-out { border-style:dashed; opacity:.22; }
-
-    .f-time { margin-top:18px; }
-    .f-time h3 { margin:0; font-size:14px; font-weight:700; }
-    .f-zone { margin-left:6px; font-size:12px; font-weight:500; color:var(--f-soft); }
-    .f-daylabel { margin:2px 0 8px; font-size:12.5px; color:var(--f-soft); }
-    .f-times { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
-    .f-time-btn { min-height:46px; border:1px solid var(--f-line); border-radius:7px; background:#fff;
-      font-size:15px; font-weight:600; font-variant-numeric:tabular-nums; }
-    .f-time-btn:hover:not(:disabled) { background:var(--f-sunk); }
-    .f-time-btn[aria-pressed="true"] { background:var(--f-brand); border-color:var(--f-brand); color:#fff; }
-    .f-time-btn:disabled { color:var(--f-soft); border-color:var(--f-line); cursor:not-allowed;
-      background:repeating-linear-gradient(135deg, var(--f-sunk) 0 2px, #fff 2px 7px); }
-    .f-none { margin:0; padding:12px 0; color:var(--f-soft); font-size:13px; }
-
-    .f-error { margin:12px 0 0; padding:10px 12px; border:1px solid #E7C9C4; border-radius:8px;
-      background:var(--f-brand-soft); color:#8E3A31; font-size:13px; }
-
-    .f-consent { display:flex; flex-wrap:wrap; align-items:center; gap:2px 12px;
-      padding:10px 0; border-top:1px solid var(--f-line); }
-    .f-consent > label { display:flex; align-items:center; gap:8px; min-height:44px; font-size:14px; }
-    .f-consent input { width:18px; height:18px; margin:0; accent-color:var(--f-brand); }
-    .f-consent details { width:100%; color:var(--f-brand); font-size:13px; }
-    .f-consent summary { min-height:40px; display:flex; align-items:center; cursor:pointer; font-weight:600; }
-    .f-consent p { margin:2px 0 0; color:var(--f-soft); font-size:13px; line-height:1.6; }
-
-    .f-submit { margin-top:6px; padding:4px 0 0; display:flex; flex-direction:column; gap:8px; }
-    .f-summary { font-size:13px; color:var(--f-soft); overflow-wrap:anywhere; }
-    .f-summary b { color:var(--f-ink); }
-    .f-go { width:100%; min-height:50px; border:0; border-radius:8px; background:var(--f-brand);
-      color:#fff; font-size:16px; font-weight:700; }
-    .f-go:disabled { opacity:.55; cursor:not-allowed; }
-    .f-ghost { width:100%; min-height:48px; margin-top:10px; border:1px solid var(--f-ink); border-radius:8px;
-      background:#fff; font-size:15px; font-weight:700; }
-
-    .f-ok { margin-top:20px; border-top:4px solid var(--f-brand); padding-top:20px; }
-    .f-ok h1 { margin:0; font:650 30px/1.25 "Songti SC","STSong","Source Han Serif SC","Noto Serif SC",Georgia,serif; }
-    .f-ok dl { margin:16px 0 4px; border-top:1px solid var(--f-ink); }
-    .f-ok dl div { display:flex; justify-content:space-between; gap:16px; padding:10px 0; border-bottom:1px solid var(--f-line); }
-    .f-ok dt { color:var(--f-soft); font-size:13px; }
-    .f-ok dd { margin:0; font-weight:700; text-align:right; overflow-wrap:anywhere; }
-    .f-ok .f-help { margin:12px 0 0; color:var(--f-soft); font-size:13px; }
-    .f-sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
-
-    @media (min-width:640px) {
-      .f-wrap { padding-top:28px; }
-      .f-hero h1 { font-size:34px; }
-      .f-times { grid-template-columns:repeat(4,minmax(0,1fr)); }
-    }
-    @media (max-width:360px) {
-      .f-wrap, .f-top-in, .f-tabs { padding-left:14px; padding-right:14px; }
-      .f-hero h1 { font-size:26px; }
-      .f-day { min-height:54px; font-size:10.5px; }
-      .f-day b { font-size:15.5px; }
-      .f-time-btn { font-size:14px; }
-    }
-    @media (prefers-reduced-motion: reduce) {
-      * { scroll-behavior:auto !important; }
-    }
-  </style>
 </head>
 <body>
-  <header class="f-top">
-    <div class="f-top-in">
-      <img src="/branding/logo_inline.png" alt="凭远教育" onerror="this.style.display='none'" />
-      <span>家庭研究院 · Youth</span>
+  <header class="py-top">
+    <div class="py-top-in">
+      <img src="/branding/logo_inline.png" alt="凭远教育" />
+      <nav class="nav-end" aria-label="家庭门户">
+        <span aria-current="page">家长预约中心</span><a href="/student/login">学生问卷</a>
+      </nav>
     </div>
-    <nav class="f-tabs" aria-label="家庭门户">
-      <a href="/booking" aria-current="page">家长预约</a>
-      <a href="/student/login">学生问卷</a>
-    </nav>
   </header>
 
-  <main class="f-wrap">
+  <main class="bk-main">
     <section id="formView">
-      <header class="f-hero">
+      <header class="bk-hero a-rise">
+        <span class="kicker" lang="en">Y4 &nbsp;/&nbsp; ASSESSMENT</span>
         <h1>预约 Y4 测评</h1>
-        <p>为孩子选择合适的到访时间。确认后老师会另行交接学生的 Y4 账号。</p>
+        <p>前一晚让孩子睡个好觉。当天不用带什么，轻轻松松来就好。</p>
       </header>
 
-      <form id="f" novalidate>
-        <label class="f-office" for="fLoc">
-          <span>预约地点</span>
-          <select id="fLoc" name="location" aria-label="预约办公室"></select>
-        </label>
-        <p class="f-hint" id="inviteHint" hidden>该预约链接已指定办公室；如需更换，请联系顾问。</p>
+      <aside class="ticket" aria-label="预约摘要">
+        <div class="ticket-head">本次预约 <span>Y4</span></div>
+        <div class="ticket-date"><b id="ticketDay">—</b><span id="ticketMonth">选择日期</span></div>
+        <dl><dt>到访校区</dt><dd id="ticketLoc">—</dd><dt>预约时间</dt><dd id="ticketTime">待选择</dd></dl>
+      </aside>
 
-        <section class="f-cal" aria-labelledby="dHeading">
-          <h2 id="dHeading">选择日期</h2>
-          <div class="f-week" id="weekBox" role="group" aria-label="本周可选日期"></div>
-          <details class="f-more" id="monthDetails">
+      <form id="f" class="bk-sheet" novalidate>
+        <div class="bk-campus-section">
+          <div class="bk-sec-label"><span id="campusLabel">选择校区</span></div>
+          <div class="bk-campus-bar" id="campusBar" role="group" aria-label="预约校区"></div>
+        </div>
+        <p class="bk-hint" id="inviteHint" hidden>该预约链接已指定办公室；如需更换，请联系顾问。</p>
+
+        <section class="bk-cal" aria-labelledby="dHeading">
+          <h2 class="details-title booking-dates-title" id="dHeading">选择日期</h2>
+          <div class="bk-strip" id="weekBox" role="group" aria-label="本周可选日期"></div>
+          <details class="bk-more" id="monthDetails">
             <summary>完整日历</summary>
-            <div class="f-month-nav">
+            <div class="bk-month-nav">
               <button type="button" id="prevMonth" data-month="-1" aria-label="上个月">‹</button>
               <b id="monthLabel" aria-live="polite"></b>
               <button type="button" id="nextMonth" data-month="1" aria-label="下个月">›</button>
             </div>
-            <div class="f-matrix" id="monthBox" role="group" aria-label="本月可选日期"></div>
+            <div class="bk-month-grid" id="monthBox" role="group" aria-label="本月可选日期"></div>
           </details>
         </section>
 
-        <section class="f-time" aria-labelledby="tHeading">
-          <h3 id="tHeading">选择时间 <span class="f-zone">北京时间</span></h3>
-          <p class="f-daylabel" id="dayLabel"></p>
-          <div class="f-times" id="timeBox" role="group" aria-label="可选时段" aria-busy="false"></div>
+        <section class="bk-time" aria-labelledby="tHeading">
+          <div class="bk-sec-label" id="tHeading"><span>选择时段</span><small>每场 2 小时 · 北京时间</small></div>
+          <p class="bk-daylabel" id="dayLabel"></p>
+          <div id="timeBox" role="group" aria-label="可选时段" aria-busy="false"></div>
         </section>
 
-        <p class="f-error" id="err" role="alert" hidden></p>
+        <p class="bk-error" id="err" role="alert" hidden></p>
 
-        <label class="f-field" for="fName">学生姓名 <span class="f-req">*</span>
-          <input type="text" id="fName" name="student" autocomplete="off" maxlength="100"
+        <h2 class="details-title">学生信息</h2>
+        <div class="bk-two">
+        <label class="bk-field" for="fName"><span>学生姓名 *</span>
+          <input class="inp" type="text" id="fName" name="student" autocomplete="off" maxlength="100"
                  placeholder="请输入学生姓名" required />
         </label>
 
-        <div class="f-consent">
+        <label class="bk-field">学校（选填）
+          <input class="inp" type="text" id="fSchool" maxlength="200" placeholder="请输入学校名称" />
+        </label>
+        </div>
+        <label class="bk-field">备注（选填）
+          <textarea class="inp" id="fNotes" rows="2" maxlength="2000" placeholder="如有特殊要求请说明"></textarea>
+        </label>
+        <div class="bk-consent">
           <label for="fConsent"><input type="checkbox" id="fConsent" required /> 我已阅读并同意</label>
           <details>
-            <summary>信息安全须知</summary>
-            <p>须知正文由团队提供；正式文案核准前，此处保留说明位置，不作为已发布条款。</p>
+            <summary>用户安全手册</summary>
+            <p>用户安全手册正文待补充。</p>
           </details>
         </div>
 
-        <div class="f-submit">
-          <span class="f-summary" id="fSummary" aria-live="polite">请选择预约时间</span>
-          <button type="submit" class="f-go" id="fGo">确认预约</button>
+        <div class="bk-submit">
+          <span class="bk-summary" id="fSummary" aria-live="polite">请选择预约时间</span>
+          <button type="submit" class="btn-cta" id="fGo">确认预约</button>
         </div>
       </form>
     </section>
 
-    <section id="doneView" class="f-ok" role="status" hidden>
-      <h1>已预约</h1>
-      <dl>
-        <div><dt>办公室</dt><dd id="doneLoc"></dd></div>
-        <div><dt>日期</dt><dd id="doneDate"></dd></div>
-        <div><dt>时间</dt><dd id="doneTime"></dd></div>
+    <section id="doneView" class="bk-receipt a-rise" role="status" hidden>
+      <h1 tabindex="-1">预约已确认</h1>
+      <p class="bk-rec-sub"><span>到访时间</span><strong id="receiptWhen"></strong></p>
+      <dl class="bk-rec-list">
+        <div><dt>校区</dt><dd id="doneLoc"></dd></div>
         <div><dt>学生</dt><dd id="doneName"></dd></div>
+        <div><dt>学校</dt><dd id="doneSchool"></dd></div>
+        <div id="doneNotesRow"><dt>备注</dt><dd id="doneNotes"></dd></div>
       </dl>
-      <p class="f-help">老师会另行交接学生的 Y4 账号，学生可在同一门户登录作答。</p>
-      <a class="f-go" style="display:flex;align-items:center;justify-content:center;margin-top:14px" href="/student/login">前往学生登录</a>
-      <button type="button" class="f-ghost" id="againBtn">再预约一位</button>
+      <p class="bk-help">老师会另行交接学生的 Y4 账号，学生可在同一门户登录作答。</p>
+      <div class="bk-receipt-actions">
+        <button type="button" class="btn-soft" id="copyBtn">复制预约信息</button>
+        <button type="button" class="btn-cta" id="againBtn">再预约一位<span class="arr"></span></button>
+      </div>
+      <a class="bk-login-link" href="/student/login">前往学生登录</a>
     </section>
   </main>
 
   <script>
     (function () {
-      var TIMES = ['09:00','09:30','10:00','10:30','11:00','13:00','13:30','14:00','14:30','15:00','15:30','16:00','16:30','17:00'];
       var WD = ['周日','周一','周二','周三','周四','周五','周六'];
       var DOW = ['一','二','三','四','五','六','日'];
 
       var formView = document.getElementById('formView');
       var doneView = document.getElementById('doneView');
       var form = document.getElementById('f');
-      var locSel = document.getElementById('fLoc');
+      var campusBar = document.getElementById('campusBar');
       var weekBox = document.getElementById('weekBox');
       var monthBox = document.getElementById('monthBox');
       var monthLabel = document.getElementById('monthLabel');
@@ -250,15 +140,11 @@
       function dkey(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
       function parseKey(k) { var p = k.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
       function human(k) { var d = parseKey(k); return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + WD[d.getDay()]; }
-      function officeName() { var o = S.offices.filter(function (x) { return x.id === S.locId; })[0]; return o ? o.name : ''; }
+      function centerName(name) { return ['上海','北京','深圳'].includes(name) ? name + '中心' : name; }
+      function officeName() { var o = S.offices.filter(function (x) { return x.id === S.locId; })[0]; return o ? centerName(o.name) : ''; }
       function getJSON(url) { return fetch(url).then(function (r) { return r.json().then(function (j) { return { ok: r.ok && j.ok, data: j }; }); }); }
 
-      var DAYS = (function () {
-        var out = [], t = new Date(); t.setHours(0, 0, 0, 0);
-        for (var i = 1; i <= 29; i++) { var d = new Date(t); d.setDate(t.getDate() + i); out.push(d); }
-        return out;
-      })();
-      var DAY_KEYS = DAYS.map(dkey);
+      var DAY_KEYS = [];
 
       function months() {
         var out = [];
@@ -272,11 +158,21 @@
       function clearError() { setError(''); }
 
       function loadMonth() {
-        return getJSON('/api/availability/month?loc=' + encodeURIComponent(S.locId)).then(function (r) {
-          S.openDay = {};
-          if (!r.ok) { return; }
-          S.openDay = r.data.open_days || {};
-        }).catch(function () { S.openDay = {}; });
+        var locationId = S.locId;
+        return getJSON('/api/availability/month?loc=' + encodeURIComponent(locationId)).then(function (r) {
+          if (locationId !== S.locId) return false;
+          if (!r.ok) throw new Error('日期加载失败');
+          S.openDay = r.data.open_days;
+          DAY_KEYS = Object.keys(S.openDay).filter(function (k) { return k > r.data.start; }).sort();
+          return DAY_KEYS.length > 0;
+        }).catch(function () {
+          if (locationId === S.locId) {
+            S.time = null; S.date = null; S.slots = []; S.openDay = {}; DAY_KEYS = [];
+            weekBox.replaceChildren(); monthBox.replaceChildren(); renderSummary(); renderTimes();
+            setError('日期加载失败，请刷新重试。');
+          }
+          return false;
+        });
       }
 
       function ensureDate() {
@@ -310,10 +206,11 @@
         var d = parseKey(k), ok = selectable(k), active = S.date === k;
         var label = human(k) + (ok ? '' : '，暂无可约时段');
         if (!inWindow(k)) { label = human(k) + '，不在可预约范围'; }
-        var cls = inDetails && !inWindow(k) ? 'f-cell is-out' : (inDetails ? 'f-cell' : 'f-day');
+        var cls = inDetails && !inWindow(k) ? 'bk-mcell is-out' : (inDetails ? 'bk-mcell' : 'bk-dcell');
+        if (active) cls += ' is-on';
         var inner = inDetails
           ? String(d.getDate())
-          : '<small>' + (d.getDate() === 1 ? (d.getMonth() + 1) + '月' : '周' + DOW[(d.getDay() + 6) % 7]) + '</small><b>' + d.getDate() + '</b>';
+          : '<small>' + (d.getDate() === 1 ? (d.getMonth() + 1) + '月' : '周' + DOW[(d.getDay() + 6) % 7]) + '</small><strong>' + d.getDate() + '</strong>';
         return '<button type="button" class="' + cls + '" data-date="' + k + '" aria-label="' + esc(label) + '"' +
           ' aria-pressed="' + (active ? 'true' : 'false') + '"' + (ok ? '' : ' disabled') + '>' + inner + '</button>';
       }
@@ -336,7 +233,7 @@
         monthLabel.textContent = y + '年' + (mo + 1) + '月';
         prevBtn.disabled = list.indexOf(m) <= 0;
         nextBtn.disabled = list.indexOf(m) >= list.length - 1;
-        var cells = DOW.map(function (d) { return '<span class="f-dow">' + d + '</span>'; }).join('');
+        var cells = DOW.map(function (d) { return '<span class="bk-dow">' + d + '</span>'; }).join('');
         for (var i = 0; i < offset; i++) { cells += '<span></span>'; }
         for (var day = 1; day <= count; day++) {
           cells += dayButton(m + '-' + pad(day), true);
@@ -345,23 +242,41 @@
       }
 
       function renderTimes() {
-        if (!S.date) { timeBox.innerHTML = '<p class="f-none">请先选择日期。</p>'; return; }
-        if (S.slots === null) { timeBox.innerHTML = '<p class="f-none">加载中…</p>'; return; }
-        if (!S.slots.length) { timeBox.innerHTML = '<p class="f-none">当天没有可显示的时段。</p>'; return; }
-        timeBox.innerHTML = S.slots.map(function (s) {
+        if (!S.date) { timeBox.innerHTML = '<p class="bk-none">请先选择日期。</p>'; return; }
+        if (S.slots === null) { timeBox.innerHTML = '<p class="bk-none">加载中…</p>'; return; }
+        if (!S.slots.some(function (slot) { return slot.is_available; })) { timeBox.innerHTML = '<p class="bk-empty">该日暂无可约时段，请选择其他日期。</p>'; return; }
+        function button(s) {
           var full = s.is_open && !s.is_available;
           var open = s.is_available;
           var note = full ? '，已满' : (!s.is_open ? '，未开放' : '');
-          return '<button type="button" class="f-time-btn" data-time="' + esc(s.time_slot) + '"' +
+          var stateClass = S.time === s.time_slot ? ' is-on' : full ? ' is-full' : (!s.is_open ? ' is-closed' : '');
+          return '<button type="button" class="bk-tbtn' + stateClass + '" title="' + esc(note ? note.slice(1) : '可预约') + '" data-time="' + esc(s.time_slot) + '"' +
             ' aria-label="' + esc(s.time_slot + note) + '"' +
             ' aria-pressed="' + (S.time === s.time_slot ? 'true' : 'false') + '"' +
             (open ? '' : ' disabled') + '>' + esc(s.time_slot) + '</button>';
-        }).join('');
+        }
+        var morning = S.slots.filter(function (s) { return s.time_slot < '12:00'; });
+        var afternoon = S.slots.filter(function (s) { return s.time_slot >= '12:00'; });
+        timeBox.innerHTML = '<div class="bk-period-row">' +
+          (morning.length ? '<div><div class="bk-period-ttl">上午</div><div class="bk-times">' + morning.map(button).join('') + '</div></div>' : '') +
+          (afternoon.length ? '<div><div class="bk-period-ttl">下午</div><div class="bk-times">' + afternoon.map(button).join('') + '</div></div>' : '') +
+          '</div>';
       }
 
       function renderDayLabel() { dayLabel.textContent = S.date ? human(S.date) + ' · ' + officeName() : ''; }
 
       function renderSummary() {
+        var ticketDay = document.getElementById('ticketDay');
+        var ticketMonth = document.getElementById('ticketMonth');
+        var ticketLoc = document.getElementById('ticketLoc');
+        var ticketTime = document.getElementById('ticketTime');
+        ticketLoc.textContent = officeName() || '—';
+        ticketTime.textContent = S.time || '待选择';
+        if (S.date) {
+          var ticketDate = parseKey(S.date);
+          ticketDay.textContent = ticketDate.getDate();
+          ticketMonth.textContent = (ticketDate.getMonth() + 1) + '月 · ' + WD[ticketDate.getDay()];
+        } else { ticketDay.textContent = '—'; ticketMonth.textContent = '选择日期'; }
         if (S.date && S.time) {
           summaryEl.innerHTML = '<b>' + esc(human(S.date)) + ' ' + esc(S.time) + '</b> · ' + esc(officeName());
         } else {
@@ -395,7 +310,8 @@
       }
 
       function refreshAll(loadDates) {
-        return (loadDates ? loadMonth() : Promise.resolve()).then(function () {
+        return (loadDates ? loadMonth() : Promise.resolve(true)).then(function (loaded) {
+          if (!loaded) return;
           ensureDate();
           renderWeek(); renderMonth(); renderDayLabel(); renderSummary();
           loadSlots(S.date);
@@ -403,27 +319,34 @@
       }
 
       function fillOffices() {
-        locSel.innerHTML = S.offices.map(function (o) {
-          return '<option value="' + o.id + '">' + esc(o.name) + '</option>';
+        campusBar.innerHTML = S.offices.map(function (o) {
+          return '<button type="button" class="bk-campus-opt' + (o.id === S.locId ? ' is-on' : '') + '" data-location="' + o.id + '" aria-pressed="' + (o.id === S.locId ? 'true' : 'false') + '"><strong>' + esc(centerName(o.name)) + '</strong></button>';
         }).join('');
-        locSel.value = String(S.locId);
+        if (S.invite) {
+          campusBar.innerHTML = '<div class="bk-pinned-line"><strong>' + esc(officeName()) + '</strong><span>顾问已为您选择校区</span></div>';
+          document.getElementById('campusLabel').textContent = '到访校区';
+        }
       }
 
       function showDone() {
         var d = S.done;
         document.getElementById('doneLoc').textContent = d.loc;
-        document.getElementById('doneDate').textContent = human(d.date);
-        document.getElementById('doneTime').textContent = d.time;
+        document.getElementById('receiptWhen').textContent = human(d.date) + ' · ' + d.time;
         document.getElementById('doneName').textContent = d.name;
+        document.getElementById('doneSchool').textContent = d.school || '未填写';
+        document.getElementById('doneNotes').textContent = d.notes || '—';
+        document.getElementById('doneNotesRow').hidden = !d.notes;
         formView.hidden = true; doneView.hidden = false;
         window.scrollTo(0, 0);
-        var link = doneView.querySelector('a.f-go');
+        document.getElementById('againBtn').hidden = Boolean(S.invite);
+        var link = doneView.querySelector('h1');
         if (link) { link.focus({ preventScroll: true }); }
       }
 
       function backToForm() {
         S.done = null; S.time = null; S.busy = false;
         nameEl.value = ''; consentEl.checked = false;
+        document.getElementById('fSchool').value = ''; document.getElementById('fNotes').value = '';
         goBtn.disabled = false; goBtn.textContent = '确认预约';
         formView.hidden = false; doneView.hidden = true; clearError();
         window.scrollTo(0, 0);
@@ -437,18 +360,22 @@
         var name = nameEl.value.trim();
         if (!S.date || !S.time) {
           setError('请选择预约日期和时间。');
-          document.getElementById('tHeading').scrollIntoView({ behavior: 'smooth', block: 'center' });
+          var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          document.getElementById('tHeading').scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' });
           return;
         }
         if (!name) { setError('请填写学生姓名。'); nameEl.focus(); return; }
-        if (!consentEl.checked) { setError('请先阅读并同意信息安全须知。'); consentEl.focus(); return; }
+        if (!consentEl.checked) { setError('请先阅读并同意用户安全手册。'); consentEl.focus(); return; }
         clearError();
         S.busy = true; goBtn.disabled = true; goBtn.textContent = '提交中…';
+        var booked = { loc: officeName(), date: S.date, time: S.time, name: name, school: document.getElementById('fSchool').value.trim(), notes: document.getElementById('fNotes').value.trim() };
         var body = {
           student_name: name,
           location_id: S.locId,
           appointment_time: S.date + 'T' + S.time + ':00',
           consent: true,
+          school: document.getElementById('fSchool').value.trim(),
+          notes: document.getElementById('fNotes').value.trim(),
           invite: S.invite
         };
         fetch('/api/booking', {
@@ -463,8 +390,9 @@
               if (/已满/.test(raw)) {
                 S.time = null; renderSummary();
                 setError('该时段刚被约满，请重新选择时间。');
-                loadMonth().then(function () {
-                  renderWeek(); renderMonth(); renderDayLabel(); loadSlots(S.date);
+                loadMonth().then(function (loaded) {
+                  if (!loaded) return;
+                  ensureDate(); renderWeek(); renderMonth(); renderDayLabel(); loadSlots(S.date);
                 });
               } else if (/已关闭/.test(raw)) {
                 S.time = null; renderSummary();
@@ -475,7 +403,7 @@
               }
               return;
             }
-            S.done = { loc: officeName(), date: S.date, time: S.time, name: name };
+            S.done = booked;
             showDone();
           })
           .catch(function () {
@@ -484,14 +412,17 @@
           });
       }
 
-      locSel.addEventListener('change', function () {
-        S.locId = +locSel.value; S.time = null; S.slots = null; clearError();
-        refreshAll(true);
-      });
-
       document.addEventListener('click', function (e) {
         var el = e.target.closest('button');
-        if (!el || el.disabled) { return; }
+        if (S.busy || !el || el.disabled) { return; }
+        var locationId = el.getAttribute('data-location');
+        if (locationId && !S.invite) {
+          S.locId = +locationId; S.time = null; S.date = null; S.slots = null; clearError();
+          renderTimes(); renderSummary(); weekBox.replaceChildren(); monthBox.replaceChildren();
+          fillOffices();
+          campusBar.querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+          refreshAll(true); return;
+        }
         var k = el.getAttribute('data-date');
         if (k) { pickDate(k); return; }
         var t = el.getAttribute('data-time');
@@ -501,25 +432,31 @@
       });
 
       document.getElementById('againBtn').addEventListener('click', backToForm);
+      document.getElementById('copyBtn').addEventListener('click', function () {
+        var d = S.done;
+        var info = [human(d.date), d.time, d.loc, d.name, d.school, d.notes].filter(Boolean).join(' · ');
+        var btn = this;
+        function copied() { btn.textContent = '已复制'; window.setTimeout(function () { btn.textContent = '复制预约信息'; }, 1800); }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(info).then(copied).catch(function () { window.prompt('复制以下预约信息', info); });
+        } else { window.prompt('复制以下预约信息', info); }
+      });
       form.addEventListener('submit', onSubmit);
 
       var want = new URLSearchParams(location.search).get('loc');
       getJSON('/api/locations').then(function (r) {
         S.offices = (r.ok && r.data.locations) || [];
         if (!S.offices.length) {
-          formView.innerHTML = '<header class="f-hero"><h1>预约 Y4 测评</h1><p>暂时无法预约，请稍后再试。</p></header>';
+          formView.innerHTML = '<header class="bk-hero a-rise"><h1>预约 Y4 测评</h1><p>暂时无法预约，请稍后再试。</p></header>';
           return;
         }
         var pre = want ? S.offices.filter(function (o) { return String(o.id) === want; })[0] : null;
         S.locId = (pre || S.offices[0]).id;
         fillOffices();
-        if (S.invite) {
-          locSel.disabled = true;
-          document.getElementById('inviteHint').hidden = false;
-        }
+        if (S.invite) { document.getElementById('inviteHint').hidden = false; }
         refreshAll(true);
       }).catch(function () {
-        formView.innerHTML = '<header class="f-hero"><h1>预约 Y4 测评</h1><p>加载失败，请刷新重试。</p></header>';
+        formView.innerHTML = '<header class="bk-hero a-rise"><h1>预约 Y4 测评</h1><p>加载失败，请刷新重试。</p></header>';
       });
     })();
   </script>

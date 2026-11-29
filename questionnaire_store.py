@@ -896,6 +896,11 @@ def delete_assignment(aid: int) -> bool:
     """
     aid = int(aid)
     with Session(engine) as sess:
+        # Match the assignment-first lock order used by submission and draft saves.
+        locked = sess.execute(update(Assignment).where(Assignment.id == aid)
+                              .values(status=Assignment.status))
+        if not locked.rowcount:
+            return False
         sess.execute(delete(AssignmentToken)
                      .where(AssignmentToken.assignment_id == aid))
         sess.execute(delete(QuestionnaireScore)
@@ -1105,17 +1110,26 @@ def mark_flag_reviewed(assignment_id: int, user_id: Optional[int]) -> bool:
         return bool(res.rowcount)
 
 
-def save_draft(aid: int, answers: Dict[str, Any]) -> None:
+def save_draft(aid: int, answers: Dict[str, Any]) -> bool:
+    aid = int(aid)
     with Session(engine) as sess:
+        # Serialize with submission on the assignment before reading or writing its draft.
+        writable = sess.execute(
+            update(Assignment)
+            .where(Assignment.id == aid, Assignment.status.in_(ACTIVE_STATUSES))
+            .values(status=Assignment.status))
+        if not writable.rowcount:
+            return False
         existing = sess.execute(select(ResponseDraft)
-                                .where(ResponseDraft.assignment_id == int(aid))).scalars().first()
-        payload = json.dumps(answers or {}, ensure_ascii=False)
+                                .where(ResponseDraft.assignment_id == aid)).scalars().first()
+        payload = json.dumps(answers, ensure_ascii=False)
         if existing:
             existing.answers_json = payload
             existing.updated_at = datetime.utcnow()
         else:
-            sess.execute(insert(ResponseDraft).values(assignment_id=int(aid), answers_json=payload))
+            sess.execute(insert(ResponseDraft).values(assignment_id=aid, answers_json=payload))
         sess.commit()
+        return True
 
 
 def get_draft(aid: int) -> Dict[str, Any]:

@@ -455,6 +455,76 @@ def test_role_and_delete_apply_to_existing_session(world, app):
     assert target.get("/api/students").status_code == 401
 
 
+def test_delete_is_refused_when_records_reference_the_account(world, app):
+    """账号被业务记录引用时不能删除：外键会让删除失败，历史留痕也不该级联丢。"""
+    with Session(world.engine) as sess:
+        sess.add(m1_store.M1Prep(student_id=world.student_id, mentor_user_id=world.summary_id))
+        sess.commit()
+
+    client = _client(app, world.admin_id, "admin")
+    response = client.delete(f"/api/users/{world.summary_id}")
+    assert response.status_code == 400
+    assert "无法删除" in response.get_json()["error"]
+    assert _db.get_user_by_id(world.summary_id) is not None
+
+
+def test_delete_is_refused_while_bookings_are_unfinished(world, app):
+    from datetime import datetime, timedelta
+
+    target = _db.create_user("busy-assessor", "pw-123456", "advisor",
+                             advisor_name="Busy", office_id=1)
+    with Session(world.engine) as sess:
+        sess.add(_db.Booking(student_name="预约学生", assessor_id=target, status="confirmed",
+                             appointment_time=datetime.now() + timedelta(days=2)))
+        sess.commit()
+
+    client = _client(app, world.admin_id, "admin")
+    response = client.delete(f"/api/users/{target}")
+    assert response.status_code == 400
+    assert "预约" in response.get_json()["error"]
+    assert _db.get_user_by_id(target) is not None
+
+
+def test_delete_clears_account_owned_configuration(world, app):
+    """删除后不留办公室授权与排班：SQLite 会复用 id，残留行会被新账号继承。"""
+    target = _db.create_user("leaver", "pw-123456", "advisor", advisor_name="Leaver",
+                             office_ids=[1, 2])
+    with Session(world.engine) as sess:
+        sess.add(_db.AssessorAvailability(assessor_id=target, location_id=1,
+                                          date=date(2026, 12, 1), time_slot="09:00"))
+        sess.commit()
+
+    client = _client(app, world.admin_id, "admin")
+    assert client.delete(f"/api/users/{target}").status_code == 200
+    with Session(world.engine) as sess:
+        assert sess.execute(select(_db.UserOffice).where(
+            _db.UserOffice.user_id == target)).first() is None
+        assert sess.execute(select(_db.AssessorOfficeSetting).where(
+            _db.AssessorOfficeSetting.assessor_id == target)).first() is None
+        assert sess.execute(select(_db.AssessorAvailability).where(
+            _db.AssessorAvailability.assessor_id == target)).first() is None
+
+
+def test_m1_admin_flag_cannot_be_stored_while_m1_access_is_off(world, app):
+    """心有灵析权限关闭时不保留管理标记，避免日后打开权限时被动获得管理身份。"""
+    uid = _db.create_user("m1-candidate", "pw-123456", "advisor", advisor_name="候选",
+                          m1_access=0, m1_admin=1)
+    with Session(world.engine) as sess:
+        assert not sess.get(_db.User, uid).m1_admin
+    assert _db.get_user_by_id(uid)["m1_admin"] == 0
+
+    admin = _client(app, world.admin_id, "admin")
+    assert admin.put(f"/api/users/{uid}", json={"m1_access": 1}).status_code == 200
+    assert _db.get_user_by_id(uid)["m1_admin"] == 0
+    assert admin.put(f"/api/users/{uid}", json={"m1_admin": 1}).status_code == 200
+    assert _db.get_user_by_id(uid)["m1_admin"] == 1
+    assert admin.put(f"/api/users/{uid}",
+                     json={"m1_access": 0, "m1_admin": 1}).status_code == 200
+    assert _db.get_user_by_id(uid)["m1_admin"] == 0
+    with Session(world.engine) as sess:
+        assert not sess.get(_db.User, uid).m1_admin
+
+
 def test_other_workers_catch_up_after_ttl(world, app, monkeypatch):
     """未调用 invalidate 时（其他 worker）旧快照保留到 TTL 结束。"""
     target = _client(app, world.mine_id, "advisor", "Mine")
