@@ -37,6 +37,7 @@ export default function Workbench() {
   const [removed, setRemoved] = React.useState<string[]>([]);
   const [pkg, setPkg] = React.useState<Pkg | null>(null);
   const [showAvailability, setShowAvailability] = React.useState(false);
+  const availabilityTrigger = React.useRef<HTMLButtonElement>(null);
   const [notice, setNotice] = React.useState<{ text: string; kind: "ok" | "error" } | null>(null);
   const noticeTimer = React.useRef<number | undefined>(undefined);
   const notify: Notify = React.useCallback((text, kind = "ok") => {
@@ -80,8 +81,7 @@ export default function Workbench() {
   const canWrite = !!data?.permissions.can_write;
   const scopeLabel = data ? (data.mode === "all" ? "全部事项" : ["我的学生", data.bound_advisor].filter(Boolean).join(" · ")) : "";
 
-  const modeSwitch = data ? (
-    data.can_switch ? (
+  const modeSwitch = data?.can_switch ? (
       <div role="group" aria-label="工作台范围" className="inline-flex border border-rule">
         {([["mine", "我的学生"], ["all", "全部事项"]] as [WorkbenchMode, string][]).map(([key, label]) => (
           <button
@@ -100,9 +100,6 @@ export default function Workbench() {
           </button>
         ))}
       </div>
-    ) : (
-      <p className="text-[12.5px] text-mute">{scopeLabel}</p>
-    )
   ) : null;
 
   const actions = (
@@ -111,12 +108,6 @@ export default function Workbench() {
         <Button variant="outline" className="rounded-none border-rule shadow-none" onClick={() => go(bookingsLink)}>
           <CalendarDays />
           找预约时段
-        </Button>
-      ) : null}
-      {boot.user.is_assessor ? (
-        <Button variant="outline" className="rounded-none border-rule shadow-none"
-          aria-expanded={showAvailability} onClick={() => setShowAvailability(!showAvailability)}>
-          我的可约时段
         </Button>
       ) : null}
       {canWrite ? (
@@ -158,9 +149,14 @@ export default function Workbench() {
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-1 items-start gap-7 md:grid-cols-[minmax(0,1fr)_270px] lg:grid-cols-[minmax(0,1fr)_320px]">
+          {modeSwitch && <div className="mb-4">{modeSwitch}</div>}
+          <div className={cn(
+            "grid grid-cols-1 items-start gap-x-8 gap-y-6",
+            showAvailability
+              ? "lg:grid-cols-[minmax(270px,0.82fr)_minmax(0,1.48fr)]"
+              : "md:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)]",
+          )}>
             <section aria-label="待处理" className="min-w-0">
-              {modeSwitch ? <div className="mb-5">{modeSwitch}</div> : null}
               {total === 0 ? (
                 <div className="border-t-2 border-rule px-4 py-11 text-center text-mute">
                   <b className="mb-1 block text-base text-ink">
@@ -195,14 +191,26 @@ export default function Workbench() {
               </div>
             </section>
 
-            <div className="flex flex-col gap-[26px]">
+            <aside id="workbench-schedule" aria-label="预约与排班"
+              className={cn("min-w-0", showAvailability && "order-first lg:order-none")}>
               {showAvailability && boot.user.is_assessor ? (
-                <section aria-label="我的可约时段" className="border-t-2 border-rule pt-3">
-                  <AssessorPanel onClose={() => setShowAvailability(false)} />
+                <section aria-label="我的可约时段" className="border-t-2 border-rule pt-[9px]">
+                  <AssessorPanel onClose={() => {
+                    setShowAvailability(false);
+                    requestAnimationFrame(() => availabilityTrigger.current?.focus({ preventScroll: true }));
+                  }} />
                 </section>
-              ) : null}
-              <UpcomingList rows={data.upcoming} bookingsLink={bookingsLink} />
-            </div>
+              ) : (
+                <UpcomingList rows={data.upcoming} bookingsLink={bookingsLink}
+                  actions={boot.user.is_assessor ? (
+                    <button type="button" ref={availabilityTrigger}
+                      aria-controls="workbench-schedule" onClick={() => setShowAvailability(true)}
+                      className="border-r border-line pr-3 text-[12.5px] font-semibold text-ink hover:underline">
+                      我的可约时段
+                    </button>
+                  ) : null} />
+              )}
+            </aside>
           </div>
 
         </>

@@ -10,7 +10,7 @@ export function SideTitle({ children, right }: { children: React.ReactNode; righ
   return (
     <h2 className="mb-2.5 flex items-center gap-2 border-t-2 border-rule pt-[9px] text-sm font-bold">
       {children}
-      {right ? <span className="ml-auto flex gap-1.5">{right}</span> : null}
+      {right ? <span className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1">{right}</span> : null}
     </h2>
   );
 }
@@ -18,18 +18,19 @@ export function SideTitle({ children, right }: { children: React.ReactNode; righ
 const miniClass = "flex w-full items-center gap-2.5 border-b border-line py-2 text-left hover:[&_b]:underline";
 
 /* ------------------------------------------------------------ 接下来的预约 */
-export function UpcomingList({ rows, bookingsLink }: { rows: Upcoming[]; bookingsLink: NavLink | null }) {
+export function UpcomingList({ rows, bookingsLink, actions }: { rows: Upcoming[]; bookingsLink: NavLink | null; actions?: React.ReactNode }) {
   const go = useGoLink();
   return (
     <section aria-label="接下来的预约">
       <SideTitle
-        right={
-          bookingsLink ? (
+        right={<>
+          {actions}
+          {bookingsLink ? (
             <button type="button" className="text-[12.5px] font-semibold text-hl hover:underline" onClick={() => go(bookingsLink)}>
               打开日历
             </button>
-          ) : null
-        }
+          ) : null}
+        </>}
       >
         接下来的预约
       </SideTitle>
