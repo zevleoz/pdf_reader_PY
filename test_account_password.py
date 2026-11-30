@@ -6,6 +6,8 @@
 """
 from __future__ import annotations
 
+from datetime import datetime, timedelta
+
 import pytest
 from flask import Flask
 from sqlalchemy import create_engine
@@ -61,6 +63,81 @@ def _change(client, **body):
     payload.update(body)
     return client.post("/api/account/password", json=payload,
                        headers={"X-CSRF-Token": CSRF})
+
+
+@pytest.fixture()
+def feishu_delivery(monkeypatch):
+    delivery = []
+    monkeypatch.setattr(auth_bp.feishu_notify, "is_configured", lambda: True)
+    monkeypatch.setattr(auth_bp.feishu_notify, "resolve_open_id_by_mobile",
+                        lambda mobile: "ou_teacher" if mobile == "13800000000" else "")
+    monkeypatch.setattr(auth_bp.feishu_notify, "send_text",
+                        lambda recipient, text: delivery.append((recipient, text)))
+    monkeypatch.setattr(auth_bp.secrets, "randbelow", lambda limit: 12345)
+    return delivery
+
+
+def _feishu_post(client, path, **body):
+    return client.post(f"/api/account/feishu/{path}", json=body, headers={"X-CSRF-Token": CSRF})
+
+
+def test_feishu_phone_verification_binds_only_the_signed_in_teacher(app, world, feishu_delivery):
+    teacher = _client(app, world["teacher"], "advisor")
+    other = _client(app, world["other"], "advisor")
+    _db.update_user(world["teacher"], feishu_open_id="ou_old", feishu_email="old@example.test")
+    start = _feishu_post(teacher, "code", mobile="+86 138-0000-0000")
+    assert start.status_code == 200
+    assert set(start.json) == {"ok", "challenge_id"}
+    assert len(feishu_delivery) == 1
+    assert feishu_delivery[0][0] == "ou_teacher" and "012345" in feishu_delivery[0][1]
+    challenge = start.json["challenge_id"]
+    assert _db.get_user_by_id(world["teacher"])["feishu_open_id"] == "ou_old"
+    assert _feishu_post(teacher, "code", mobile="13800000000").status_code == 429
+    assert len(feishu_delivery) == 1
+    assert _feishu_post(other, "verify", challenge_id=challenge, code="012345").status_code == 400
+    assert _feishu_post(teacher, "verify", challenge_id=challenge, code="000000").status_code == 400
+    assert _feishu_post(teacher, "verify", challenge_id=challenge, code="012345").status_code == 200
+    assert _feishu_post(teacher, "verify", challenge_id=challenge, code="012345").status_code == 400
+    user = _db.get_user_by_id(world["teacher"])
+    assert user["feishu_open_id"] == "ou_teacher" and user["feishu_email"] == ""
+    assert _db.get_user_by_id(world["other"])["feishu_open_id"] == ""
+    profile = teacher.get("/api/account").json
+    assert profile["feishu_bound"] is True
+    assert "feishu_open_id" not in profile
+
+
+@pytest.mark.parametrize("failure", ["attempts", "expiry", "missing", "delivery"])
+def test_feishu_challenge_cannot_bind_after_failure(app, world, feishu_delivery, monkeypatch, failure):
+    teacher = _client(app, world["teacher"], "advisor")
+    if failure == "delivery":
+        def fail_send(*args):
+            raise auth_bp.feishu_notify.FeishuError("unavailable")
+        monkeypatch.setattr(auth_bp.feishu_notify, "send_text", fail_send)
+    mobile = "13800000001" if failure == "missing" else "13800000000"
+    start = _feishu_post(teacher, "code", mobile=mobile)
+    assert start.status_code == 200
+    challenge = start.json["challenge_id"]
+    if failure == "attempts":
+        for _ in range(5):
+            assert _feishu_post(teacher, "verify", challenge_id=challenge, code="000000").status_code == 400
+    if failure == "expiry":
+        with _db.Session(_db.engine) as sess, sess.begin():
+            sess.get(_db.FeishuBindingChallenge, world["teacher"]).requested_at = datetime.utcnow() - timedelta(minutes=11)
+    if failure in ("missing", "delivery"):
+        assert not feishu_delivery
+    assert _feishu_post(teacher, "verify", challenge_id=challenge, code="012345").status_code == 400
+    assert not teacher.get("/api/account").json["feishu_bound"]
+
+
+def test_feishu_phone_requests_require_role_and_csrf(app, world, feishu_delivery):
+    teacher = _client(app, world["teacher"], "advisor")
+    assert teacher.post("/api/account/feishu/code", json={"mobile": "13800000000"}).status_code == 403
+    assert _feishu_post(teacher, "code", mobile="too short").status_code == 400
+    assert _feishu_post(teacher, "code", mobile="13800000000", user_id=world["other"]).status_code == 400
+    for role in ("viewer", "front"):
+        assert _feishu_post(_client(app, world[role], role), "code", mobile="13800000000").status_code == 403
+    assert _feishu_post(_client(app), "code", mobile="13800000000").status_code == 401
+    assert not feishu_delivery
 
 
 def test_profile_exposes_readonly_login_name(app, world):

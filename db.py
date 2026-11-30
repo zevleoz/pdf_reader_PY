@@ -14,6 +14,7 @@ import json
 import math
 from collections import defaultdict
 from datetime import date, datetime, timedelta
+from hmac import compare_digest
 from pathlib import Path
 from typing import List, Optional, Dict, Any, Tuple
 
@@ -288,6 +289,17 @@ class User(Base):
     # Task C：测评师身份与所属办公室（前台账号也用 office_id 限定接待范围）
     is_assessor = Column(Integer, nullable=False, default=0)
     office_id = Column(Integer, nullable=True)
+
+
+class FeishuBindingChallenge(Base):
+    __tablename__ = "feishu_binding_challenges"
+
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    challenge_id = Column(String(32), nullable=False)
+    code_digest = Column(String(64))
+    open_id = Column(String(100))
+    requested_at = Column(DateTime, nullable=False)
+    attempts_left = Column(Integer, nullable=False)
 
 
 def init_db() -> None:
@@ -4104,6 +4116,56 @@ def has_unfinished_bookings(user_id: int) -> bool:
                 Booking.appointment_time >= datetime.now(),
             )).scalar()
         return bool(future)
+
+
+def reserve_feishu_binding(user_id: int, challenge_id: str, code_digest: str) -> bool:
+    """Reserve one send per account per minute, across workers and login sessions."""
+    if engine.dialect.name == "postgresql":
+        from sqlalchemy.dialects.postgresql import insert as upsert
+    else:
+        from sqlalchemy.dialects.sqlite import insert as upsert
+
+    now = datetime.utcnow()
+    challenge = FeishuBindingChallenge
+    values = dict(challenge_id=challenge_id, code_digest=code_digest, open_id=None,
+                  requested_at=now, attempts_left=5)
+    stmt = upsert(challenge).values(user_id=user_id, **values).on_conflict_do_update(
+        index_elements=[challenge.user_id], set_=values,
+        where=challenge.requested_at <= now - timedelta(minutes=1),
+    )
+    with Session(engine) as sess, sess.begin():
+        return sess.execute(stmt).rowcount == 1
+
+
+def mark_feishu_binding_sent(user_id: int, challenge_id: str, open_id: str) -> None:
+    challenge = FeishuBindingChallenge
+    with Session(engine) as sess, sess.begin():
+        sess.execute(update(challenge).where(
+            challenge.user_id == user_id, challenge.challenge_id == challenge_id,
+        ).values(open_id=open_id))
+
+
+def confirm_feishu_binding(user_id: int, challenge_id: str, code_digest: str) -> bool:
+    """Count attempts and consume the successful challenge in the binding transaction."""
+    challenge = FeishuBindingChallenge
+    with Session(engine) as sess, sess.begin():
+        pending = sess.execute(update(challenge).where(
+            challenge.user_id == user_id, challenge.challenge_id == challenge_id,
+            challenge.requested_at > datetime.utcnow() - timedelta(minutes=10),
+            challenge.attempts_left > 0, challenge.open_id.is_not(None),
+        ).values(attempts_left=challenge.attempts_left - 1))
+        if pending.rowcount != 1:
+            return False
+        row = sess.get(challenge, user_id)
+        if not compare_digest(row.code_digest or "", code_digest):
+            return False
+        bound = sess.execute(update(User).where(
+            User.id == user_id, User.is_active == 1, User.role.in_(("admin", "advisor")),
+        ).values(feishu_open_id=row.open_id, feishu_email=None))
+        row.open_id = None
+        row.code_digest = None
+        row.attempts_left = 0
+        return bound.rowcount == 1
 
 
 def get_feishu_open_ids_for_advisor(advisor_name: str) -> List[str]:

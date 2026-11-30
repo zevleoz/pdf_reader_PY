@@ -111,21 +111,32 @@ def resolve_open_id(identifier: str) -> str:
         raise FeishuError("请输入飞书邮箱或 open_id")
     if value.startswith("ou_"):
         return value
+    open_id = _lookup_open_id({"emails": [value]})
+    if open_id:
+        return open_id
+    raise FeishuError(
+        "飞书未返回该邮箱的成员 ID。请核对通讯录成员资料中的「邮箱」及应用的通讯录权限范围，"
+        "或填写该成员在通知应用中的 Open ID（以 ou_ 开头）。"
+    )
+
+
+def resolve_open_id_by_mobile(mobile: str) -> str:
+    return _lookup_open_id({"mobiles": [mobile]})
+
+
+def _lookup_open_id(payload: Dict[str, Any]) -> str:
     resp = _post(
         "/open-apis/contact/v3/users/batch_get_id?user_id_type=open_id",
-        {"emails": [value]},
+        payload,
         token=tenant_access_token(),
     )
     if resp.get("code") != 0:
         raise FeishuError(f"查询飞书用户失败：{_error_message(resp)}")
     for item in (resp.get("data") or {}).get("user_list") or []:
         open_id = (item.get("user_id") or "").strip()
-        if open_id:
+        if open_id.startswith("ou_"):
             return open_id
-    raise FeishuError(
-        "飞书未返回该邮箱的成员 ID。请核对通讯录成员资料中的「邮箱」及应用的通讯录权限范围，"
-        "或填写该成员在通知应用中的 Open ID（以 ou_ 开头）。"
-    )
+    return ""
 
 
 def send_text(open_id: str, text: str) -> Dict[str, Any]:
