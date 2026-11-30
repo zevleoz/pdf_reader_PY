@@ -1602,8 +1602,9 @@ def staff_bookings(actor_id: int, *, booking_id=None):
         if booking_id is not None:
             stmt = stmt.where(Booking.id == booking_id)
         return [{
-            "id": booking.id, "student_name": booking.student_name, "school": booking.school or "",
-            "notes": booking.notes or "", "location_id": booking.location_id, "location_name": location or "",
+            "id": booking.id, "student_name": booking.student_name, "advisor_name": booking.advisor_name or "",
+            "school": booking.school or "", "notes": booking.notes or "",
+            "location_id": booking.location_id, "location_name": location or "",
             "appointment_time": booking.appointment_time, "status": booking.status,
         } for booking, location in sess.execute(stmt)]
 

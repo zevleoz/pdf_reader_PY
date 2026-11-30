@@ -11,7 +11,7 @@
   <header class="py-top">
     <div class="py-top-in">
       <img src="/branding/logo_inline.png" alt="凭远教育" />
-      <nav class="nav-end" aria-label="预约中心"><a href="/booking?staff=1">新建预约</a></nav>
+      <nav class="nav-end" aria-label="预约中心"><a href="/booking">新建预约</a></nav>
     </div>
   </header>
   <main class="bk-mine">
@@ -46,7 +46,7 @@
     const changeError = document.getElementById('change-error');
     document.querySelectorAll('[data-cancel]').forEach(function (button) {
       button.addEventListener('click', async function () {
-        if (!window.confirm(button.dataset.summary + '\n\n确认取消这次预约？请另行通知家长。')) return;
+        if (!window.confirm(button.dataset.summary + '\n\n确认取消这次预约？')) return;
         button.disabled = true;
         changeError.hidden = true;
         try {

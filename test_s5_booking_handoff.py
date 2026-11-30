@@ -459,7 +459,6 @@ def test_parent_and_front_share_the_last_place_without_creating_a_stray_student(
 
 
 def test_shared_booking_link_keeps_family_invitations_and_legacy_staff_bookmarks(world):
-    from urllib.parse import parse_qs, urlsplit
     from blueprints import app_shell, auth
 
     app = world["app"]
@@ -467,32 +466,36 @@ def test_shared_booking_link_keeps_family_invitations_and_legacy_staff_bookmarks
     app.register_blueprint(auth.bp)
     anonymous = app.test_client()
     family = anonymous.get("/booking")
-    assert b'id="fConsent"' in family.data
-    assert b'/login?next=/booking' in family.data
+    assert b'id="fAdvisor"' in family.data
+    assert b'id="fConsent"' not in family.data
+    assert b'/login?next=' not in family.data
+    assert anonymous.get("/booking?staff=1").status_code == 200
+    assert anonymous.get("/booking?mine=1").status_code == 302
     assert "no-store" in family.headers["Cache-Control"]
     legacy = anonymous.get("/app/booking/new?from=student&student=Y4-0001")
-    next_path = parse_qs(urlsplit(legacy.location).query)["next"][0]
-    assert next_path == "/booking?staff=1&from=student&student=Y4-0001"
+    assert legacy.location == "/booking?from=student&student=Y4-0001"
+    assert anonymous.get(legacy.location).status_code == 200
 
     front = app.test_client()
     login(front, world["front_sh"], "front", "前台小周")
     staff = front.get("/booking")
-    assert b'id="fConsent"' in staff.data
+    assert b'id="fAdvisor"' in staff.data
     assert b'/booking?mine=1' in staff.data
     assert b'/static/booking.css' in staff.data
     assert "no-store" in staff.headers["Cache-Control"]
-    assert front.get("/app/booking/new?loc=1").location == "/booking?staff=1&loc=1"
+    assert front.get("/app/booking/new?loc=1").location == "/booking?loc=1"
     for url in ("/booking?family=1&loc=1", "/booking?invite=example&loc=1"):
         forced_family = front.get(url)
-        assert b'id="fConsent"' in forced_family.data
+        assert b'id="fAdvisor"' in forced_family.data
         assert b'/booking?mine=1' not in forced_family.data
     assert front.post("/api/booking", json={}).status_code == 403
 
     viewer = app.test_client()
     user = _db.create_user("readonly", "test-password", "viewer")
     login(viewer, user, "viewer", "只读")
-    assert b'id="fConsent"' in viewer.get("/booking").data
-    assert viewer.get("/booking?staff=1").status_code == 403
+    assert b'id="fAdvisor"' in viewer.get("/booking").data
+    assert viewer.get("/booking?staff=1").status_code == 200
+    assert viewer.get("/booking?mine=1").status_code == 403
 
 
 def test_staff_can_list_reschedule_and_cancel_only_their_reservations(world, monkeypatch):
@@ -552,3 +555,26 @@ def test_staff_can_list_reschedule_and_cancel_only_their_reservations(world, mon
     assert first.status_code == 200
     assert admin.post(complete).json == first.json
     assert notifications[-2:] == [(parent_booking, "created"), (parent_booking, "completed")]
+
+
+def test_no_login_intake_records_the_entered_advisor_without_granting_account_access(world, monkeypatch):
+    monkeypatch.setattr(tools_bp, "_booking_now", lambda: datetime(2026, 11, 30, 8))
+    events = []
+    monkeypatch.setattr(tools_bp.feishu_notify, "notify_booking", lambda booking_id, event: events.append((booking_id, event)))
+    anonymous = world["app"].test_client()
+    endpoint = "/api/booking/intake"
+    form = {"student_name": "虚构学员", "location_id": world["sh"],
+            "appointment_time": "2026-12-01T13:00:00", "advisor_name": " 李顾问 "}
+    assert anonymous.post(endpoint, json={**form, "advisor_name": " "}).status_code == 400
+    assert anonymous.post(endpoint, json={**form, "location_id": None}).status_code == 400
+    assert anonymous.post(endpoint, json={**form, "appointment_time": "2026-11-30T13:00:00"}).status_code == 400
+    response = anonymous.post(endpoint, json=form)
+    assert response.status_code == 200
+    booking_id = response.json["booking_id"]
+    booking = _db.get_booking_detail(booking_id)
+    assert booking["advisor_name"] == booking["requester_name"] == "李顾问"
+    assert booking["source"] == "internal" and booking["created_by"] is None
+    assert _db.get_student(response.json["student_id"])["advisor_name"] == "李顾问"
+    assert events == [(booking_id, "created")]
+    assert anonymous.post(f"/api/bookings/staff/{booking_id}").status_code == 401
+    assert _db.staff_bookings(world["advisor"]) == []

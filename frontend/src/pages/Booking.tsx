@@ -366,7 +366,7 @@ export default function Booking() {
     return () => { live = false; };
   }, [isAdmin, showCancelled, locId, weekStart, cancelledRefresh]);
 
-  const createParams = new URLSearchParams({ staff: "1", from: "calendar" });
+  const createParams = new URLSearchParams({ from: "calendar" });
   if (presetCode) createParams.set("student", presetCode);
   const actions = (
     <div className="flex flex-col items-start gap-1 md:items-end">
@@ -419,7 +419,7 @@ export default function Booking() {
           disabled={!loc}
         >
           <Send />
-          发送预约页
+          分享预约链接
         </Button>
       </div>
       <p className="text-[12px] text-mute">所有预约最早可选明天。</p>

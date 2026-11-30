@@ -5,7 +5,7 @@
 .bk-pinned-line { padding-block: 12px; }
 .booking-dates-title { border: 0; padding: 0; margin: 0 0 12px; }
 .bk-more { margin-top: 10px; }
-.bk-more summary, .bk-consent summary { cursor: pointer; color: var(--brand); font-size: 13px; }
+.bk-more summary { cursor: pointer; color: var(--brand); font-size: 13px; }
 .bk-month-nav, .bk-submit { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .bk-month-nav { margin-top: 12px; }
 .bk-month-nav button { width: 40px; height: 40px; font-size: 21px; }
@@ -16,8 +16,6 @@
 .bk-field { display: grid; gap: 7px; color: var(--ink-2); font-size: 13px; }
 .bk-two, .bk-sheet { min-width: 0; }
 .bk-sheet textarea { resize: vertical; }
-.bk-consent { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; font-size: 13px; }
-.bk-consent p { max-width: 42em; }
 .bk-error { color: var(--err); margin: 0; }
 .bk-submit { flex-wrap: wrap; padding-top: 12px; border-top: 1px solid var(--hair); }
 .bk-rec-sub strong { font: inherit; }
@@ -25,7 +23,6 @@
 .bk-rec-list dt { color: var(--muted); }
 .bk-rec-list dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
 .bk-receipt-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 20px 0 12px; }
-.bk-login-link, .nav-end a { color: var(--ink-2); text-underline-offset: 4px; }
 .bk-main button:focus-visible, .bk-main summary:focus-visible, .bk-main .inp:focus-visible {
   outline: 2px solid var(--brand); outline-offset: 3px;
 }
@@ -76,3 +73,5 @@
 @media (max-width: 899px) {
   .bk-shared-entry .ticket { display: none; }
 }
+
+.nav-end a { color: var(--ink-2); text-underline-offset: 4px; }

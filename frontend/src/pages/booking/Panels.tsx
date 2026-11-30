@@ -137,7 +137,7 @@ export function WeekPanel({
   );
 }
 
-/** 右侧：发送预约页（iframe 预览 + 话术）。 */
+/** 右侧：分享预约链接（iframe 预览 + 话术）。 */
 export function SendPanel({
   locs,
   loc,
@@ -157,7 +157,7 @@ export function SendPanel({
     let live = true;
     setInvite("");
     setInviteErr("");
-    postJSON<{ url: string }>("/api/bookings/invite", { location_id: loc.id, source: "parent" })
+    postJSON<{ url: string }>("/api/bookings/invite", { location_id: loc.id, source: "internal" })
       .then((r) => live && setInvite(window.location.origin + r.url))
       .catch((e) => live && setInviteErr(errorText(e, "无法生成邀请链接")));
     return () => {
@@ -165,10 +165,9 @@ export function SendPanel({
     };
   }, [loc.id]);
   const url = invite || window.location.origin + "/booking?family=1&loc=" + loc.id;
-  const msg = `您好，这是 Y4 测评的预约页（${loc.name}）。请选择日期和时间，填写学生姓名后提交，需提前一天预约。此链接只能预约一次。\n${url}`;
   async function copy() {
     try {
-      await navigator.clipboard.writeText(msg);
+      await navigator.clipboard.writeText(url);
       notify("已复制");
     } catch {
       notify("浏览器不允许复制，请手动选择文字", "error");
@@ -177,7 +176,7 @@ export function SendPanel({
   return (
     <div>
       <div className="mb-3 flex items-center gap-2">
-        <h3 className="text-[17px] font-bold">发送预约页</h3>
+        <h3 className="text-[17px] font-bold">分享预约链接</h3>
         <Button variant="ghost" size="sm" className="ml-auto shadow-none" onClick={onClose}>
           关闭
         </Button>
@@ -204,7 +203,7 @@ export function SendPanel({
       />
       <p className="mb-2 text-[12.5px] text-mute">这是发出去的页面，可以直接试。邀请链接带经办归属，只能用一次；提交后左边日历会更新。</p>
       {inviteErr ? <p className="mb-2 text-[13px] text-attention">{inviteErr}</p> : null}
-      <div className={cn("mb-3 whitespace-pre-wrap break-all bg-sunk p-3 text-[13.5px] leading-relaxed")}>{msg}</div>
+      <div className={cn("mb-3 whitespace-pre-wrap break-all bg-sunk p-3 text-[13.5px] leading-relaxed")}>{url}</div>
       <Button className="w-full shadow-none" onClick={copy} disabled={!invite}>
         {invite ? "复制邀请链接和话术" : "正在生成邀请链接…"}
       </Button>

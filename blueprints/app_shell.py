@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from urllib.parse import urlencode
 
-from flask import Blueprint, abort, jsonify, make_response, redirect, request, send_from_directory, url_for
+from flask import Blueprint, jsonify, make_response, redirect, request, send_from_directory
 from markupsafe import escape
 
 import app_utils
@@ -24,13 +24,9 @@ def app_assets(filename):
 
 @bp.route("/app/booking/new", strict_slashes=False)
 def staff_booking_page():
-    params = {key: request.args[key] for key in ("from", "student", "loc") if key in request.args}
-    destination = "/booking?" + urlencode({"staff": "1", **params})
-    if not app_utils.is_authenticated():
-        return redirect(url_for("auth.login_page", next=destination))
-    if app_utils.current_user()["role"] not in ("admin", "advisor", "front"):
-        abort(403)
-    return redirect(destination)
+    params = {key: request.args[key] for key in ("from", "student", "loc", "date", "time")
+              if key in request.args}
+    return redirect("/booking" + ("?" + urlencode(params) if params else ""))
 
 
 @bp.route("/app/", defaults={"rest": ""})

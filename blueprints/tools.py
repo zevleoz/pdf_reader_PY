@@ -676,10 +676,10 @@ def api_minutes_delete(minutes_id):
 @bp.route("/booking")
 def booking_page():
     family = "invite" in request.args or request.args.get("family") == "1"
-    staff_requested = any(key in request.args for key in ("mine", "edit")) or request.args.get("staff") == "1"
+    management_requested = any(key in request.args for key in ("mine", "edit"))
     user = current_user() if not family and is_authenticated() else {}
     staff = user.get("role") in ("admin", "advisor", "front")
-    if not family and staff_requested and not staff:
+    if management_requested and not staff:
         if user:
             abort(403)
         return redirect(url_for("auth.login_page", next=request.full_path))
@@ -688,6 +688,7 @@ def booking_page():
     edit = None
     linked = None
     back = None
+    initial_advisor = (user.get("advisor_name") or user.get("display_name") or "") if staff else ""
     offices = _owned_offices(user) if staff else None
     now = _booking_now() if staff else None
     if staff and request.args.get("edit") is not None:
@@ -706,11 +707,10 @@ def booking_page():
         if code and user["role"] != "front":
             student = _db.get_student_by_code(code)
             scope = None if user["role"] == "admin" else _advisor_scope()
-            if not student or (scope is not None and student.get("advisor_name") != scope):
-                abort(404)
-            linked = {"code": code, "name": student["name"], "school": student.get("school") or ""}
-            if request.args.get("from") == "student":
-                back = url_for("app_shell.app_page", rest="students/" + code)
+            if student and (scope is None or student.get("advisor_name") == scope):
+                linked = {"code": code, "name": student["name"]}
+                if request.args.get("from") == "student":
+                    back = url_for("app_shell.app_page", rest="students/" + code)
         if user["role"] == "front":
             back = "/app/handoff"
         elif request.args.get("from") == "calendar":
@@ -722,8 +722,8 @@ def booking_page():
     template = "my_bookings.html" if mine else "booking.html"
     response = make_response(render_template(template, staff=staff, edit=edit, linked=linked,
                                               back=back, bookings=bookings,
-                                              booking_csrf=get_csrf_token() if staff else "",
-                                              show_staff_signin=not family and not staff))
+                                              initial_advisor=initial_advisor,
+                                              booking_csrf=get_csrf_token() if staff else ""))
     response.headers["Cache-Control"] = "private, no-store"
     return response
 
@@ -1000,15 +1000,38 @@ def api_booking_invite():
 
 @bp.route("/api/booking", methods=["POST"])
 def api_booking():
-    """公开预约：每次都新建学生（不按姓名匹配已有学生）。"""
-    data = request.get_json(force=True, silent=True) or {}
-    name = (data.get("student_name") or "").strip()
-    if not name:
-        return _err("学生姓名必填")
+    return _create_booking_without_login(intake=False)
+
+
+@bp.route("/api/booking/intake", methods=["POST"])
+def api_booking_intake():
+    return _create_booking_without_login(intake=True)
+
+
+def _create_booking_without_login(*, intake):
+    """Create a separate intake record without matching existing students by name."""
+    data = request.get_json(force=True, silent=True)
+    if not isinstance(data, dict):
+        return _err("预约参数错误")
+    name = data.get("student_name") or ""
+    if not isinstance(name, str) or not name.strip() or len(name.strip()) > 100:
+        return _err("请填写学生姓名（最多 100 字）")
+    name = name.strip()
+    advisor = data.get("advisor_name") or ""
+    if not isinstance(advisor, str) or len(advisor.strip()) > 100:
+        return _err("请填写顾问姓名（最多 100 字）")
+    advisor = advisor.strip()
+    if intake and not advisor:
+        return _err("请填写顾问姓名")
+    if intake and data.get("location_id") in (None, ""):
+        return _err("请选择办公室")
     appt_time, bad = _parse_appt(data)
     if bad:
         return bad
-    invite = (data.get("invite") or "").strip()
+    invite = data.get("invite") or ""
+    if not isinstance(invite, str):
+        return _err("邀请链接无效或已过期")
+    invite = invite.strip()
     invite_data = _read_invite(invite) if invite else None
     if invite and not invite_data:
         return _err("邀请链接无效或已过期", 400)
@@ -1019,7 +1042,7 @@ def api_booking():
         if bad:
             return bad
         requested_loc = data.get("location_id")
-        if requested_loc not in (None, "") and int(requested_loc) != int(loc_id):
+        if requested_loc not in (None, "") and str(requested_loc) != str(loc_id):
             return _err("邀请链接与所选办公室不一致", 400)
         source = _clean_source(invite_data.get("source"), "parent")
         requester_name = invite_data.get("name") or ""
@@ -1032,19 +1055,26 @@ def api_booking():
         source = "parent"
         requester_name = ""
         created_by = None
-        advisor_name = (data.get("advisor_name") or "").strip()
+        advisor_name = advisor
+    if intake:
+        source = "internal"
+        advisor_name = requester_name = advisor
     bad = _date_window_error(appt_time.date()) or _slot_error(loc_id, appt_time, public=True)
     if bad:
         return bad
+    school = data.get("school") or ""
+    notes = data.get("notes") or ""
+    if not isinstance(school, str) or not isinstance(notes, str):
+        return _err("学校或备注格式错误")
     sp = data.get("single_parent", "false")
     try:
         student_id, booking_id = _db.create_booking_with_student(
         student_name=name,
         appointment_time=appt_time,
         advisor_name=advisor_name,
-        school=(data.get("school") or "").strip(),
+        school=school.strip(),
         single_parent="true" if sp in (True, "true", "1", 1, "on") else "false",
-        notes=data.get("notes", ""),
+        notes=notes,
         location_id=loc_id,
         match_existing=False,
         capacity=SLOT_CAPACITY,
@@ -1272,6 +1302,10 @@ def api_booking_staff():
     bad = _date_window_error(appt_time.date()) or _slot_error(loc_id, appt_time)
     if bad:
         return replay() or bad
+    advisor = data.get("advisor_name")
+    if advisor is not None and (not isinstance(advisor, str) or not advisor.strip() or len(advisor.strip()) > 100):
+        return _err("请填写顾问姓名（最多 100 字）")
+    advisor = advisor.strip() if advisor is not None else ""
     requester = (str(data.get("requester_name") or "").strip() if not front else "")
     school = data.get("school")
     notes = data.get("notes", "")
@@ -1279,18 +1313,18 @@ def api_booking_staff():
             or not isinstance(notes, str) or len(notes) > 2000):
         return _err("学校或备注格式错误")
     shared = dict(appointment_time=appt_time, location_id=loc_id, capacity=SLOT_CAPACITY,
-                  source=source, requester_name=requester or user.get("display_name") or "",
+                  source=source, requester_name=advisor or requester or user.get("display_name") or "",
                   created_by=created_by, staff_request_id=request_id, notes=notes.strip())
     try:
         if student:
             booking_id = _db.add_booking(
-                student_name=student["name"], advisor_name=student.get("advisor_name") or "",
+                student_name=student["name"], advisor_name=advisor or student.get("advisor_name") or "",
                 school=school.strip() if school is not None else student.get("school") or "",
                 single_parent=student.get("single_parent") or "false",
                 student_id=student["id"], **shared)
         else:
             _, booking_id = _db.create_booking_with_student(
-                student_name=new_name, advisor_name=scope or "", school=(school or "").strip(),
+                student_name=new_name, advisor_name=advisor or scope or "", school=(school or "").strip(),
                 match_existing=False, **shared)
     except _db.BookingChangeError as exc:
         return _err(str(exc), exc.status)
