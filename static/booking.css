@@ -29,3 +29,14 @@
 .bk-main button:focus-visible, .bk-main summary:focus-visible, .bk-main .inp:focus-visible {
   outline: 2px solid var(--brand); outline-offset: 3px;
 }
+
+@media (max-width: 540px) {
+  .family-booking-top .nav-end { gap: 10px; }
+  .family-booking-top .nav-end a { white-space: nowrap; }
+  .family-booking-top .nav-end [aria-current="page"] { display: none; }
+}
+
+.bk-tbtn.is-on:hover:not(:disabled), .bk-dcell.is-on:hover:not(:disabled) {
+  background: var(--brand-deep);
+  color: #fff;
+}

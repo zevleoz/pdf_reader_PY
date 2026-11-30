@@ -454,3 +454,37 @@ def test_parent_and_front_share_the_last_place_without_creating_a_stray_student(
     with _db.Session(world["engine"]) as session:
         assert session.query(_db.Student).count() == 1
     assert _db.get_slot_booking_counts(day, world["sh"])["13:00"] == _db.SLOT_CAPACITY
+
+
+def test_shared_booking_link_keeps_family_invitations_and_legacy_staff_bookmarks(world):
+    from urllib.parse import parse_qs, urlsplit
+    from blueprints import app_shell, auth
+
+    app = world["app"]
+    app.register_blueprint(app_shell.bp)
+    app.register_blueprint(auth.bp)
+    anonymous = app.test_client()
+    family = anonymous.get("/booking")
+    assert b'id="fConsent"' in family.data
+    assert b'/login?next=/booking' in family.data
+    assert "no-store" in family.headers["Cache-Control"]
+    legacy = anonymous.get("/app/booking/new?from=student&student=Y4-0001")
+    next_path = parse_qs(urlsplit(legacy.location).query)["next"][0]
+    assert next_path == "/booking?staff=1&from=student&student=Y4-0001"
+
+    front = app.test_client()
+    login(front, world["front_sh"], "front", "前台小周")
+    staff = front.get("/booking")
+    assert b'id="root"' in staff.data
+    assert b'/static/booking.css' in staff.data
+    assert "no-store" in staff.headers["Cache-Control"]
+    assert front.get("/app/booking/new?loc=1").location == "/booking?staff=1&loc=1"
+    for url in ("/booking?family=1&loc=1", "/booking?invite=example&loc=1"):
+        assert b'id="fConsent"' in front.get(url).data
+    assert front.post("/api/booking", json={}).status_code == 403
+
+    viewer = app.test_client()
+    user = _db.create_user("readonly", "test-password", "viewer")
+    login(viewer, user, "viewer", "只读")
+    assert b'id="fConsent"' in viewer.get("/booking").data
+    assert viewer.get("/booking?staff=1").status_code == 403

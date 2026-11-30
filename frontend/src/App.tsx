@@ -23,12 +23,12 @@ function Home() {
   return <Navigate to={boot.user.role === "front" ? "/handoff" : "/workbench"} replace />;
 }
 
-/** 前台可访问交接页和独立员工预约页。 */
+/** 员工预约是公共预约地址下的独立入口。后台只为前台开放交接页。 */
 function FrontGate({ children }: { children: React.ReactNode }) {
   const boot = useBoot();
   const loc = useLocation();
   const path = loc.pathname.replace(/\/$/, "");
-  if (boot.user.role === "front" && path !== "/handoff" && path !== "/booking/new") {
+  if (boot.user.role === "front" && path !== "/handoff") {
     return <Navigate to="/handoff" replace />;
   }
   return <>{children}</>;
@@ -41,13 +41,15 @@ function FlowRedirect() {
 }
 
 export default function App() {
+  if (window.location.pathname === "/booking") {
+    return <BootProvider><StaffBooking /></BootProvider>;
+  }
   return (
     <TooltipProvider>
       <BrowserRouter basename="/app" future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <BootProvider>
           <FrontGate>
             <Routes>
-              <Route path="booking/new" element={<StaffBooking />} />
               <Route element={<AppShell />}>
                 <Route index element={<Home />} />
                 <Route path="students" element={<Students />} />

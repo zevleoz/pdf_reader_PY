@@ -507,7 +507,10 @@ def register_front_desk_guard(app) -> None:
         if path in ("/login", "/logout", "/api/admin/login", "/api/admin/logout",
                     "/api/app/boot", "/api/locations", "/api/handoff/bookings"):
             return None
-        if (path, request.method) in (("/api/bookings/staff", "POST"),
+        if (path, request.method) in (("/booking", "GET"), ("/booking", "HEAD"),
+                                     ("/branding/logo_inline.png", "GET"),
+                                     ("/branding/logo_inline.png", "HEAD"),
+                                     ("/api/bookings/staff", "POST"),
                                      ("/api/bookings/staff/options", "GET"),
                                      ("/api/bookings/staff/options", "HEAD")):
             return None

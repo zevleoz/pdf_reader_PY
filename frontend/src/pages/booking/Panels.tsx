@@ -305,7 +305,7 @@ export function SendPanel({
       live = false;
     };
   }, [loc.id]);
-  const url = invite || window.location.origin + "/booking?loc=" + loc.id;
+  const url = invite || window.location.origin + "/booking?family=1&loc=" + loc.id;
   const msg = `您好，这是 Y4 测评的预约页（${loc.name}）。请选择日期和时间，填写学生姓名后提交，需提前一天预约。此链接只能预约一次。\n${url}`;
   async function copy() {
     try {
@@ -340,7 +340,7 @@ export function SendPanel({
       <iframe
         key={loc.id}
         title="预约页预览"
-        src={"/booking?loc=" + loc.id}
+        src={"/booking?family=1&loc=" + loc.id}
         className="mx-auto mb-3 block h-[520px] w-[360px] max-w-full border border-line bg-background"
       />
       <p className="mb-2 text-[12.5px] text-mute">这是发出去的页面，可以直接试。邀请链接带经办归属，只能用一次；提交后左边日历会更新。</p>

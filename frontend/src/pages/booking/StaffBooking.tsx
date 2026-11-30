@@ -1,26 +1,62 @@
 import * as React from "react";
-import { Link, useSearchParams } from "react-router-dom";
 import { ApiError, errorText, getJSON } from "@/lib/api";
 import { useBoot } from "@/lib/boot";
-import { addDays, md, wdOf, type Loc, type StudentHit } from "./model";
+import { addDays, md, parseDay, wdOf, type Loc, type StudentHit } from "./model";
 import { searchBookingStudents, useStaffBooking, type StaffReceipt } from "./staffBookingApi";
 import "./staff-booking.css";
 
 type Options = { locations: Loc[]; today: string; last: string };
 type SlotChoice = { time_slot: string; is_available: boolean; is_open: boolean; past: boolean };
 
+const centerName = (name: string) => ["上海", "北京", "深圳"].includes(name) ? name + "中心" : name;
+
+function CalendarMonth({ month, months, dates, day, onMonth, onDay }: {
+  month: string;
+  months: string[];
+  dates: string[];
+  day: string;
+  onMonth: (month: string) => void;
+  onDay: (day: string) => void;
+}) {
+  const first = parseDay(month + "-01");
+  const offset = (first.getDay() + 6) % 7;
+  const count = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+  const index = months.indexOf(month);
+  return (
+    <details className="bk-more">
+      <summary>完整日历</summary>
+      <div className="bk-month-nav">
+        <button type="button" aria-label="上个月" disabled={index <= 0} onClick={() => onMonth(months[index - 1])}>‹</button>
+        <b aria-live="polite">{first.getFullYear()}年{first.getMonth() + 1}月</b>
+        <button type="button" aria-label="下个月" disabled={index >= months.length - 1} onClick={() => onMonth(months[index + 1])}>›</button>
+      </div>
+      <div className="bk-month-grid">
+        {["一", "二", "三", "四", "五", "六", "日"].map((weekday) => <span className="bk-dow" key={weekday}>{weekday}</span>)}
+        {Array.from({ length: offset }, (_, i) => <span key={"gap-" + i} />)}
+        {Array.from({ length: count }, (_, i) => {
+          const date = addDays(month + "-01", i);
+          return <button key={date} type="button" className={"bk-mcell" + (date === day ? " is-on" : "")}
+            aria-label={md(date) + " " + wdOf(date)} aria-pressed={date === day}
+            disabled={!dates.includes(date)} onClick={() => onDay(date)}>{i + 1}</button>;
+        })}
+      </div>
+    </details>
+  );
+}
+
 export default function StaffBooking() {
   const { user } = useBoot();
-  const [params] = useSearchParams();
+  const params = new URLSearchParams(window.location.search);
   const front = user.role === "front";
   const studentCode = front ? "" : params.get("student") || "";
   const origin = params.get("from");
-  const back = front ? "/handoff" : origin === "student" && studentCode
-    ? "/students/" + encodeURIComponent(studentCode) : origin === "calendar" ? "/booking" : "";
+  const back = front ? "/app/handoff" : origin === "student" && studentCode
+    ? "/app/students/" + encodeURIComponent(studentCode) : origin === "calendar" ? "/app/booking" : "";
   const preferredLocation = Number(params.get("loc")) || user.office_id;
   const [options, setOptions] = React.useState<Options | null>(null);
   const [office, setOffice] = React.useState<number | null>(null);
   const [day, setDay] = React.useState("");
+  const [month, setMonth] = React.useState("");
   const [time, setTime] = React.useState("");
   const [slots, setSlots] = React.useState<SlotChoice[]>([]);
   const [loadingSlots, setLoadingSlots] = React.useState(false);
@@ -50,6 +86,7 @@ export default function StaffBooking() {
       setOffice(front ? (result.locations.length === 1 ? result.locations[0].id : null)
         : preferred?.id ?? result.locations[0]?.id ?? null);
       setDay(result.today);
+      setMonth(result.today.slice(0, 7));
     }).catch((e) => live && setPageError(errorText(e, "无法载入预约页面")));
     return () => { live = false; };
   }, [front, preferredLocation]);
@@ -92,7 +129,12 @@ export default function StaffBooking() {
   }, [front, newStudent, query, picked, studentCode]);
 
   const selectTime = (next: string) => { setTime(next); setError(""); };
-  const officeName = options?.locations.find((item) => item.id === office)?.name || "";
+  const officeName = centerName(options?.locations.find((item) => item.id === office)?.name || "");
+  const selectDay = (value: string) => {
+    setDay(value);
+    setMonth(value.slice(0, 7));
+    selectTime("");
+  };
   const studentName = newStudent ? name.trim() : picked?.name;
   const canSubmit = Boolean(office && day && time && studentName && !busy && !loadingSlots && !slotError);
 
@@ -107,6 +149,7 @@ export default function StaffBooking() {
         ...(newStudent ? { new_name: name.trim() } : { student_code: picked?.student_code }),
       });
       setReceipt(result);
+      window.scrollTo(0, 0);
       requestAnimationFrame(() => title.current?.focus());
     } catch (e) {
       setError(errorText(e, "预约失败，请重试"));
@@ -122,7 +165,7 @@ export default function StaffBooking() {
   async function copyReceipt() {
     if (!receipt) return;
     const booking = receipt.booking;
-    const text = `${booking.student_name} · ${booking.appointment_date} ${booking.appointment_slot}（北京时间） · ${booking.location_name} · 预约编号 ${receipt.booking_id}`;
+    const text = `${booking.student_name} · ${booking.appointment_date} ${booking.appointment_slot}（北京时间） · ${centerName(booking.location_name)} · 预约编号 ${receipt.booking_id}`;
     try {
       await navigator.clipboard.writeText(text);
       setCopy("已复制到访信息");
@@ -141,107 +184,146 @@ export default function StaffBooking() {
     requestAnimationFrame(() => title.current?.focus());
   }
 
-  const dates = options && day ? Array.from({ length: 7 }, (_, i) =>
-    addDays(day > addDays(options.today, 6) ? day : options.today, i))
-    .filter((value) => value <= options.last) : [];
+  const dates: string[] = [];
+  if (options) {
+    for (let value = options.today; value <= options.last; value = addDays(value, 1)) dates.push(value);
+  }
+  const weekStart = Math.floor(Math.max(0, dates.indexOf(day)) / 7) * 7;
+  const months = [...new Set(dates.map((date) => date.slice(0, 7)))];
+  const familyUrl = "/booking?family=1" + (office ? "&loc=" + office : "");
 
   return (
     <div className="staff-booking">
-      <header className="staff-booking-top">
-        <strong>凭远教育 <span>Profiling · 员工预约</span></strong>
-        <span>{user.display_name || user.role_label}</span>
+      <header className="py-top">
+        <div className="py-top-in">
+          <img src="/branding/logo_inline.png" alt="凭远教育" />
+          <nav className="nav-end" aria-label="预约中心">
+            <span aria-current="page">员工预约</span>
+            <a href={familyUrl}>家长预约页</a>
+          </nav>
+        </div>
       </header>
-      <main className="staff-booking-main">
-        {back && <Link className="staff-booking-back" to={back}>返回{front ? "今日预约" : origin === "student" ? "学生档案" : "预约日历"}</Link>}
-        <h1 ref={title} tabIndex={-1}>{receipt ? receipt.booking.status === "cancelled" ? "预约已取消" : "预约已确认" : "员工预约"}</h1>
+      <main className={"staff-booking-main" + (receipt ? " staff-receipt-main" : "")}>
         {receipt ? (
-          <section className="staff-booking-receipt">
-            <dl>
+          <section className="bk-receipt">
+            <h1 ref={title} tabIndex={-1}>{receipt.booking.status === "cancelled" ? "预约已取消" : "预约已确认"}</h1>
+            <p className="bk-rec-sub"><span>到访时间 · 北京时间</span><strong>{receipt.booking.appointment_date} · {receipt.booking.appointment_slot}</strong></p>
+            <dl className="bk-rec-list">
               <div><dt>学生</dt><dd>{receipt.booking.student_name}</dd></div>
-              <div><dt>办公室</dt><dd>{receipt.booking.location_name}</dd></div>
-              <div><dt>到访时间</dt><dd>{receipt.booking.appointment_date} {receipt.booking.appointment_slot}</dd></div>
+              <div><dt>到访校区</dt><dd>{centerName(receipt.booking.location_name)}</dd></div>
               <div><dt>预约编号</dt><dd>{receipt.booking_id}</dd></div>
             </dl>
-            <div className="staff-booking-actions">
-              {receipt.booking.status !== "cancelled" && <button className="staff-primary" type="button" onClick={() => void copyReceipt()}>复制到访信息</button>}
-              <button type="button" onClick={reset}>再约一位</button>
-              {front && receipt.booking.appointment_date === options?.today &&
-                <Link to="/handoff">查看今日交接</Link>}
+            <div className="bk-receipt-actions">
+              {receipt.booking.status !== "cancelled" && <button className="btn-cta" type="button" onClick={() => void copyReceipt()}>复制到访信息</button>}
+              <button className="btn-soft" type="button" onClick={reset}>再预约一位</button>
+              {back && <a className="btn-soft" href={back}>返回{front ? "今日预约" : origin === "student" ? "学生档案" : "预约日历"}</a>}
             </div>
-            <p role="status">{copy}</p>
-            {front && receipt.booking.appointment_date !== options?.today && <p>到访当天可在「今日预约」办理 Y4 账号交接。</p>}
+            <p className="bk-help" role="status">{copy}</p>
+            {front && receipt.booking.appointment_date !== options?.today && <p className="bk-help">到访当天可在「今日预约」办理 Y4 账号交接。</p>}
           </section>
-        ) : pageError ? <p role="alert">{pageError}</p> : !options ? <p role="status">正在载入预约…</p>
-          : !options.locations.length ? <p role="alert">当前账号没有可预约的办公室，请联系管理员。</p>
-          : (
-            <form className="staff-booking-grid" onSubmit={(event) => void confirm(event)}>
-              <div>
-                <fieldset disabled={busy}>
-                  <legend>办公室与日期</legend>
-                  {front && options.locations.length === 1 ? <p>{officeName}</p> : (
-                    <label>办公室
-                      <select value={office ?? ""} onChange={(e) => { setOffice(Number(e.target.value) || null); selectTime(""); }}>
-                        {!office && <option value="">请选择办公室</option>}
-                        {options.locations.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-                      </select>
-                    </label>
-                  )}
-                  <div className="staff-booking-days" aria-label="近期日期">
-                    {dates.map((value) => <button type="button" key={value} aria-pressed={value === day}
-                      onClick={() => { setDay(value); selectTime(""); }}>{md(value)}<small>{value === options.today ? "今天" : wdOf(value)}</small></button>)}
+        ) : (
+          <>
+            <header className="bk-hero">
+              {back && <a className="staff-booking-back" href={back}>返回{front ? "今日预约" : origin === "student" ? "学生档案" : "预约日历"}</a>}
+              <h1 ref={title} tabIndex={-1}>预约 Y4 测评</h1>
+              <p>为学生选择到访校区和时间。确认后可复制预约信息给家长。</p>
+            </header>
+            {pageError ? <p className="bk-error" role="alert">{pageError}</p> : !options ? <p role="status">正在载入预约…</p>
+              : !options.locations.length ? <p className="bk-error" role="alert">当前账号没有可预约的办公室，请联系管理员。</p>
+              : (
+                <form className="staff-booking-grid" onSubmit={(event) => void confirm(event)}>
+                  <div className="bk-sheet">
+                    <fieldset disabled={busy}>
+                      <legend className="details-title booking-dates-title">{front && options.locations.length === 1 ? "到访校区" : "选择校区"}</legend>
+                      {front && options.locations.length === 1 ? <div className="bk-pinned-line"><strong>{officeName}</strong></div> : (
+                        <div className="bk-campus-bar">
+                          {options.locations.map((item) => <button type="button" key={item.id}
+                            className={"bk-campus-opt" + (office === item.id ? " is-on" : "")} aria-pressed={office === item.id}
+                            onClick={() => { if (office !== item.id) { setOffice(item.id); selectTime(""); } }}>
+                            <strong>{centerName(item.name)}</strong>
+                          </button>)}
+                        </div>
+                      )}
+                    </fieldset>
+                    <fieldset disabled={busy}>
+                      <legend className="details-title booking-dates-title">选择日期</legend>
+                      <div className="bk-strip" aria-label="近期日期">
+                        {dates.slice(weekStart, weekStart + 7).map((value) => <button type="button" key={value}
+                          className={"bk-dcell" + (value === day ? " is-on" : "")}
+                          aria-label={md(value) + " " + wdOf(value)} aria-pressed={value === day} onClick={() => selectDay(value)}>
+                          <small>{value === options.today ? "今天" : wdOf(value)}</small><strong>{parseDay(value).getDate()}</strong>
+                        </button>)}
+                      </div>
+                      {month && <CalendarMonth month={month} months={months} dates={dates} day={day}
+                        onMonth={setMonth} onDay={selectDay} />}
+                    </fieldset>
+                    <fieldset disabled={busy}>
+                      <legend className="details-title booking-dates-title">选择时段</legend>
+                      {!office ? <p className="bk-help">请选择校区。</p> : loadingSlots ? <p className="bk-help" role="status">正在载入时段…</p> : null}
+                      {slotError && <p className="bk-error" role="alert">{slotError} <button type="button" className="staff-link" onClick={() => setRefresh((n) => n + 1)}>重试</button></p>}
+                      {slots.length > 0 && !slots.some((slot) => slot.is_available) && <p className="bk-empty">当天暂无可约时段，请选择其他日期。</p>}
+                      <div className="bk-period-row">
+                        {[{ label: "上午", test: (value: string) => value < "12:00" }, {
+                          label: "下午", test: (value: string) => value >= "12:00",
+                        }].map(({ label, test }) => {
+                          const matches = slots.filter((slot) => test(slot.time_slot));
+                          return matches.length > 0 && <div key={label}>
+                            <div className="bk-period-ttl">{label}</div>
+                            <div className="bk-times">
+                              {matches.map((slot) => {
+                                const reason = slot.past ? "已过" : slot.is_open ? "已满" : "未开放";
+                                return <button key={slot.time_slot} type="button"
+                                  className={"bk-tbtn" + (slot.time_slot === time ? " is-on" : "")}
+                                  aria-label={slot.is_available ? slot.time_slot : slot.time_slot + "，" + reason}
+                                  title={slot.is_available ? undefined : reason} aria-pressed={slot.time_slot === time}
+                                  disabled={!slot.is_available} onClick={() => selectTime(slot.time_slot)}>{slot.time_slot}</button>;
+                              })}
+                            </div>
+                          </div>;
+                        })}
+                      </div>
+                    </fieldset>
+                    <fieldset className="staff-student" disabled={busy}>
+                      <legend className="details-title booking-dates-title">学生信息</legend>
+                      {!front && <div className="staff-booking-actions">
+                        <label><input type="radio" name="student-kind" checked={!newStudent} onChange={() => setNewStudent(false)} /> 已有学生</label>
+                        <label><input type="radio" name="student-kind" checked={newStudent} onChange={() => setNewStudent(true)} /> 新学生</label>
+                      </div>}
+                      {newStudent ? <>
+                        <label className="bk-field">学生姓名<input className="inp" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} required /></label>
+                        {front && <p className="bk-help">已有档案的学生，由导师从学生档案发起预约。</p>}
+                      </> : <>
+                        <label className="bk-field">姓名或学生编号<input className="inp" autoComplete="off" value={picked ? picked.name : query}
+                          onChange={(e) => { setPicked(null); setQuery(e.target.value); }} /></label>
+                        {picked && <p className="bk-help">已选 {picked.name} · {picked.student_code}{picked.school ? " · " + picked.school : ""}</p>}
+                        {searching && <p className="bk-help" role="status">正在查找学生…</p>}
+                        {searchError && <p className="bk-error" role="alert">{searchError}</p>}
+                        {hits.map((hit) => <button type="button" className="btn-soft staff-hit" key={hit.student_code} onClick={() => setPicked(hit)}>
+                          {hit.name} · {hit.student_code}{hit.school ? " · " + hit.school : ""}
+                        </button>)}
+                        {!picked && query.trim() && !searching && !searchError && !hits.length && <p className="bk-help">未找到可预约的学生。请核对编号，或选择「新学生」。</p>}
+                      </>}
+                    </fieldset>
                   </div>
-                  <label>选择其他日期
-                    <input type="date" min={options.today} max={options.last} value={day}
-                      onChange={(e) => { if (e.target.value) { setDay(e.target.value); selectTime(""); } }} />
-                  </label>
-                  <h2>时段</h2>
-                  {!office ? <p>请选择办公室。</p> : loadingSlots ? <p role="status">正在载入时段…</p> : null}
-                  {slotError && <p role="alert">{slotError} <button type="button" onClick={() => setRefresh((n) => n + 1)}>重试</button></p>}
-                  {slots.length > 0 && !slots.some((slot) => slot.is_available) && <p>当天暂无可约时段，请选择其他日期。</p>}
-                  <div className="staff-booking-times">
-                    {slots.map((slot) => <button key={slot.time_slot} type="button" aria-pressed={slot.time_slot === time}
-                      disabled={!slot.is_available} onClick={() => selectTime(slot.time_slot)}>
-                      {slot.time_slot}{!slot.is_available && <small>{slot.past ? "已过" : slot.is_open ? "已满" : "未开放"}</small>}
-                    </button>)}
-                  </div>
-                </fieldset>
-                <fieldset disabled={busy}>
-                  <legend>学生信息</legend>
-                  {!front && <div className="staff-booking-actions">
-                    <label className="staff-radio"><input type="radio" name="student-kind" checked={!newStudent} onChange={() => setNewStudent(false)} />已有学生</label>
-                    <label className="staff-radio"><input type="radio" name="student-kind" checked={newStudent} onChange={() => setNewStudent(true)} />新学生</label>
-                  </div>}
-                  {newStudent ? <>
-                    <label>学生姓名<input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} required /></label>
-                    {front && <p>已有档案的学生，由导师从学生档案发起预约。</p>}
-                  </> : <>
-                    <label>姓名或学生编号<input autoComplete="off" value={picked ? picked.name : query}
-                      onChange={(e) => { setPicked(null); setQuery(e.target.value); }} /></label>
-                    {picked && <p>已选 {picked.name} · {picked.student_code}{picked.school ? " · " + picked.school : ""}</p>}
-                    {searching && <p role="status">正在查找学生…</p>}
-                    {searchError && <p role="alert">{searchError}</p>}
-                    {hits.map((hit) => <button type="button" className="staff-hit" key={hit.student_code} onClick={() => setPicked(hit)}>
-                      {hit.name} · {hit.student_code}{hit.school ? " · " + hit.school : ""}
-                    </button>)}
-                    {!picked && query.trim() && !searching && !searchError && !hits.length && <p>未找到可预约的学生。请核对编号，或选择「新学生」。</p>}
-                  </>}
-                </fieldset>
-              </div>
-              <aside className="staff-booking-summary">
-                <h2>预约确认</h2>
-                <dl>
-                  <div><dt>办公室</dt><dd>{officeName || "待选择"}</dd></div>
-                  <div><dt>日期</dt><dd>{day || "待选择"}</dd></div>
-                  <div><dt>时段</dt><dd>{time || "待选择"}</dd></div>
-                  <div><dt>学生</dt><dd>{studentName || "待填写"}</dd></div>
-                </dl>
-                {error && <p role="alert">{error}</p>}
-                <button className="staff-primary" disabled={!canSubmit}>{busy ? "正在确认…" : "确认预约"}</button>
-              </aside>
-            </form>
-          )}
+                  <aside className="ticket staff-ticket" aria-label="本次预约">
+                    <div className="ticket-head">本次预约 <span>Y4</span></div>
+                    <div className="ticket-date"><b>{day ? parseDay(day).getDate() : "—"}</b>
+                      <span>{day ? (parseDay(day).getMonth() + 1) + "月 · " + wdOf(day) : "选择日期"}</span>
+                    </div>
+                    <dl>
+                      <dt>到访校区</dt><dd>{officeName || "待选择"}</dd>
+                      <dt>时段</dt><dd>{time || "待选择"}</dd>
+                      <dt>学生</dt><dd>{studentName || "待填写"}</dd>
+                    </dl>
+                    {error && <p className="bk-error" role="alert">{error}</p>}
+                    <button className="btn-cta" disabled={!canSubmit}>{busy ? "正在确认…" : "确认预约"}</button>
+                    <p className="bk-help">预约时间为北京时间（UTC+8）</p>
+                  </aside>
+                </form>
+              )}
+          </>
+        )}
       </main>
-      <footer className="staff-booking-top">预约时间为北京时间（UTC+8）</footer>
     </div>
   );
 }

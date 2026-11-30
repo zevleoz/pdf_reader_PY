@@ -1,6 +1,6 @@
 import * as React from "react";
 import { shanghaiOfficeId } from "@/lib/offices";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import { CalendarClock, ChevronLeft, ChevronRight, Pencil, Send } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -388,14 +388,14 @@ export default function Booking() {
     return () => { live = false; };
   }, [isAdmin, showCancelled, locId, weekStart, cancelledRefresh]);
 
-  const createParams = new URLSearchParams({ from: "calendar" });
+  const createParams = new URLSearchParams({ staff: "1", from: "calendar" });
   if (locId) createParams.set("loc", String(locId));
   if (presetCode) createParams.set("student", presetCode);
   const actions = (
     <div className="flex flex-col items-start gap-1 md:items-end">
       <div className="flex flex-wrap gap-2">
         {canBook && <Button variant="outline" className="border-rule shadow-none" asChild>
-          <Link to={"/booking/new?" + createParams}>新建预约</Link>
+          <a href={"/booking?" + createParams}>新建预约</a>
         </Button>}
         {isAdmin ? (
           <Button

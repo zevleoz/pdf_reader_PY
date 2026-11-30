@@ -10,11 +10,12 @@
 
 </head>
 <body>
-  <header class="py-top">
+  <header class="py-top family-booking-top">
     <div class="py-top-in">
       <img src="/branding/logo_inline.png" alt="凭远教育" />
       <nav class="nav-end" aria-label="家庭门户">
         <span aria-current="page">家长预约中心</span><a href="/student/login">学生问卷</a>
+        {% if show_staff_signin %}<a href="/login?next=/booking">员工登录</a>{% endif %}
       </nav>
     </div>
   </header>
@@ -142,7 +143,7 @@
       function human(k) { var d = parseKey(k); return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + WD[d.getDay()]; }
       function centerName(name) { return ['上海','北京','深圳'].includes(name) ? name + '中心' : name; }
       function officeName() { var o = S.offices.filter(function (x) { return x.id === S.locId; })[0]; return o ? centerName(o.name) : ''; }
-      function getJSON(url) { return fetch(url).then(function (r) { return r.json().then(function (j) { return { ok: r.ok && j.ok, data: j }; }); }); }
+      function getJSON(url) { return fetch(url, { credentials: 'omit' }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok && j.ok, data: j }; }); }); }
 
       var DAY_KEYS = [];
 
@@ -380,6 +381,7 @@
         };
         fetch('/api/booking', {
           method: 'POST',
+          credentials: 'omit',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body)
         }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok && j.ok, data: j }; }); })

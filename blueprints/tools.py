@@ -9,12 +9,13 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 from typing import Any, Dict, List
 
-from flask import (Blueprint, current_app, jsonify, render_template, request,
-                   send_file)
+from flask import (Blueprint, abort, current_app, jsonify, make_response, redirect,
+                   render_template, request, send_file, url_for)
 from sqlalchemy.exc import IntegrityError
 
 import db as _db
 from blueprints.auth import _csrf_required
+from blueprints.app_shell import render_app_page
 import extract
 import evaluation_rules as _eval_rules
 from minutes_schema import validate_minutes, minutes_to_markdown
@@ -22,7 +23,7 @@ from minutes_docx import build_minutes_docx
 from app_utils import (BASE_DIR, DATA_DIR, admin_required, role_required,
                        student_scoped, minutes_scoped, _student_forbidden,
                        _report_forbidden, _minutes_forbidden, can_see_full,
-                       _advisor_scope, current_user)
+                       _advisor_scope, current_user, is_authenticated)
 from ai_client import (_assemble_e4_protocol, _build_phase1_md_text,
                        _build_qualification_view, _build_y4_interpret_context,
                        _build_y4_payload, _dashscope_chat,
@@ -674,7 +675,19 @@ def api_minutes_delete(minutes_id):
     return jsonify({"ok": True})
 @bp.route("/booking")
 def booking_page():
-    return render_template("booking.html")
+    family = "invite" in request.args or request.args.get("family") == "1"
+    staff_requested = request.args.get("staff") == "1"
+    if not family:
+        signed_in = is_authenticated()
+        if signed_in and current_user()["role"] in ("admin", "advisor", "front"):
+            return render_app_page(booking=True)
+        if staff_requested:
+            if signed_in:
+                abort(403)
+            return redirect(url_for("auth.login_page", next=request.full_path))
+    response = make_response(render_template("booking.html", show_staff_signin=not family))
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 # ---------------------------------------------------------------------------
