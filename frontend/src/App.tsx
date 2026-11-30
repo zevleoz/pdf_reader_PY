@@ -10,6 +10,7 @@ import StudentProfile from "@/pages/StudentProfile";
 import Workbench from "@/pages/Workbench";
 import Booking from "@/pages/Booking";
 import Handoff from "@/pages/Handoff";
+import StaffBooking from "@/pages/booking/StaffBooking";
 import QuestionnaireBank from "@/pages/QuestionnaireBank";
 import Users from "@/pages/Users";
 import Settings from "@/pages/Settings";
@@ -22,11 +23,12 @@ function Home() {
   return <Navigate to={boot.user.role === "front" ? "/handoff" : "/workbench"} replace />;
 }
 
-/** 前台只能停留交接页：直达其他后台 URL 一律退回。 */
+/** 前台可访问交接页和独立员工预约页。 */
 function FrontGate({ children }: { children: React.ReactNode }) {
   const boot = useBoot();
   const loc = useLocation();
-  if (boot.user.role === "front" && !loc.pathname.startsWith("/handoff")) {
+  const path = loc.pathname.replace(/\/$/, "");
+  if (boot.user.role === "front" && path !== "/handoff" && path !== "/booking/new") {
     return <Navigate to="/handoff" replace />;
   }
   return <>{children}</>;
@@ -45,6 +47,7 @@ export default function App() {
         <BootProvider>
           <FrontGate>
             <Routes>
+              <Route path="booking/new" element={<StaffBooking />} />
               <Route element={<AppShell />}>
                 <Route index element={<Home />} />
                 <Route path="students" element={<Students />} />

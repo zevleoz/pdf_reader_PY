@@ -198,7 +198,9 @@ def test_staff_schedule_assignment_cancel_and_unlink(world, payload):
     assessor = db.create_user("demo-assessor", "fictional-password", "admin",
                               is_assessor=True, office_id=1)
     admin = app.test_client()
+    admin.environ_base["HTTP_X_CSRF_TOKEN"] = "appointment-test-token"
     with admin.session_transaction() as session:
+        session["_csrf_token"] = "appointment-test-token"
         session.update(user_id=assessor, role="admin")
     upcoming = admin.get("/api/profiling/workbench").json["upcoming"]
     assert [(item["booking_id"], item["source"]) for item in upcoming] == [

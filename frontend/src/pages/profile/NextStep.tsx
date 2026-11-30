@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import type { PageData } from "./common";
 
 const NEXT_BUTTON: Record<string, { label: string; href: (id: number, code: string) => string }> = {
-  booking: { label: "去预约", href: (_id, code) => "/app/booking?student=" + encodeURIComponent(code) },
+  booking: { label: "去预约", href: (_id, code) => "/app/booking/new?from=student&student=" + encodeURIComponent(code) },
   y4_report: { label: "打开 Y4 资料", href: (_id, code) => "/app/students/" + encodeURIComponent(code) + "?tab=y4&sources=1" },
   interpretation: { label: "去写会议纪要", href: (id) => "/app/minutes?student_id=" + id },
 };

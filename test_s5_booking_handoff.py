@@ -53,7 +53,9 @@ def world(tmp_path, monkeypatch):
 
 
 def login(client, user_id, role, name, advisor_name="", office_id=None):
+    client.environ_base["HTTP_X_CSRF_TOKEN"] = "appointment-test-token"
     with client.session_transaction() as sess:
+        sess["_csrf_token"] = "appointment-test-token"
         sess["user_id"] = user_id
         sess["username"] = name
         sess["role"] = role
@@ -154,7 +156,8 @@ def test_assign_validates_office_availability_and_conflict(world):
     assert world["a_sh"] not in {c["id"] for c in left}
 
 
-def test_front_desk_only_today_office_and_no_backend_access(world):
+def test_front_desk_only_today_office_and_no_backend_access(world, monkeypatch):
+    monkeypatch.setattr(tools_bp, "_booking_now", lambda: datetime.combine(date.today(), time(8)))
     admin_client = world["app"].test_client()
     login(admin_client, world["admin"], "admin", "总管")
     today = date.today()
@@ -350,3 +353,104 @@ def test_concurrent_account_handoff_reuses_existing_account(world, monkeypatch):
     accounts = [r.get_json() for r in responses]
     assert len({(a["student_id"], a["username"]) for a in accounts}) == 1
     assert sum(a["created"] for a in accounts) == sum(bool(a["password"]) for a in accounts) == 1
+
+
+def test_front_staff_create_scopes_dates_and_minimal_receipt(world, monkeypatch):
+    app = world["app"]
+    now = datetime(2026, 11, 30, 9, 40)
+    monkeypatch.setattr(tools_bp, "_booking_now", lambda: now)
+    front = app.test_client()
+    login(front, world["front_sh"], "front", "前台小周")
+    base = "/api/bookings/staff"
+    options = front.get(base + "/options").json
+    assert options["locations"] == [{"id": world["sh"], "name": "上海"}]
+    slots = front.get(base + "/options?date=2026-11-30").json["slots"]
+    assert next(slot for slot in slots if slot["time_slot"] == "09:30")["past"]
+
+    body = {"new_name": "前台虚构学生", "appointment_time": "2026-11-30T13:00",
+            "request_id": str(uuid4()), "requester_name": "伪造经办人"}
+    assert front.post(base, json=body, headers={"X-CSRF-Token": "wrong"}).status_code == 403
+    assert front.post(base, json={**body, "location_id": world["bj"]}).status_code == 403
+    assert front.post(base, json={**body, "student_code": "Y4-0001"}).status_code == 403
+    assert front.post(base, json={**body, "appointment_time": "2026-11-30T09:30"}).status_code == 409
+    result = front.post(base, json=body)
+    assert result.status_code == 200
+    bid = result.json["booking_id"]
+    assert set(result.json["booking"]) == {
+        "student_name", "appointment_date", "appointment_slot", "location_name", "status",
+    }
+    assert front.post(base, json=body).json == result.json
+    assert front.post(base, json={**body, "appointment_time": "2026-11-30T13:30"}).status_code == 409
+    assert _db.get_booking_detail(bid)["requester_name"] == "前台小周"
+    assert front.get(f"/api/booking/{bid}/handoff").status_code == 200
+    assert front.post(f"/api/booking/{bid}/cancel").status_code == 403
+
+    future = front.post(base, json={**body, "request_id": str(uuid4()),
+                                    "appointment_time": "2026-12-01T13:00"})
+    assert future.status_code == 200
+    assert front.get(f"/api/booking/{future.json['booking_id']}/handoff").status_code == 403
+    _db.update_user(world["front_sh"], office_ids=[world["sh"], world["bj"]])
+    assert front.post(base, json=body).status_code == 400
+    assert len(front.get(base + "/options").json["locations"]) == 2
+
+
+def test_booking_cancel_and_remove_apply_role_scope_and_retry_rules(world, monkeypatch):
+    app = world["app"]
+    monkeypatch.setattr(tools_bp, "_booking_now", lambda: datetime(2026, 11, 30, 8))
+    front, advisor, admin = [app.test_client() for _ in range(3)]
+    login(front, world["front_sh"], "front", "前台小周")
+    login(advisor, world["advisor"], "advisor", "李顾问", advisor_name="李顾问")
+    login(admin, world["admin"], "admin", "总管")
+    body = {"new_name": "导师虚构学生", "appointment_time": "2026-11-30T13:00",
+            "request_id": str(uuid4())}
+    booking_id = advisor.post("/api/bookings/staff", json=body).json["booking_id"]
+    other = admin.post("/api/bookings/staff", json={**body, "new_name": "另一位学生"}).json["booking_id"]
+    student_id = _db.get_booking_detail(booking_id)["student_id"]
+    url = f"/api/booking/{booking_id}"
+    assert advisor.post(f"/api/booking/{other}/cancel").status_code == 403
+    assert admin.delete(url).status_code == 409
+    assert front.delete(url).status_code == 403
+    assert advisor.delete(url).status_code == 403
+    assert advisor.post(url + "/cancel").status_code == 200
+    assert advisor.post(url + "/cancel").status_code == 200
+    assert admin.post(url + "/complete").status_code == 409
+    assert _db.get_slot_booking_counts(date(2026, 11, 30), world["sh"])["13:00"] == 1
+    history = "/api/bookings/cancelled?start=2026-11-30"
+    assert [row["id"] for row in admin.get(history).json["bookings"]] == [booking_id]
+    assert advisor.get(history).status_code == 403
+    assert admin.delete(url).status_code == 200
+    assert admin.delete(url).status_code == 200
+    assert _db.get_student(student_id)
+    assert advisor.post("/api/bookings/staff", json=body).status_code == 409
+    assert admin.get(history).json["bookings"] == []
+
+
+def test_parent_and_front_share_the_last_place_without_creating_a_stray_student(world, monkeypatch):
+    day = date(2026, 12, 1)
+    slot = datetime.combine(day, time(13))
+    monkeypatch.setattr(tools_bp, "_booking_now", lambda: datetime(2026, 11, 30, 8))
+    for seat in range(_db.SLOT_CAPACITY - 1):
+        _db.add_booking(f"已占座位 {seat}", slot, location_id=world["sh"], capacity=_db.SLOT_CAPACITY)
+    app = world["app"]
+    barrier = Barrier(2)
+
+    def parent():
+        client = app.test_client()
+        barrier.wait(timeout=10)
+        return client.post("/api/booking", json={"student_name": "家长虚构学生",
+                                               "appointment_time": slot.isoformat(),
+                                               "location_id": world["sh"]})
+
+    def reception():
+        client = app.test_client()
+        login(client, world["front_sh"], "front", "前台小周")
+        barrier.wait(timeout=10)
+        return client.post("/api/bookings/staff", json={"new_name": "前台虚构学生",
+                                                       "appointment_time": slot.isoformat()})
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        requests = pool.submit(parent), pool.submit(reception)
+        assert sorted(response.result(timeout=15).status_code for response in requests) == [200, 409]
+    with _db.Session(world["engine"]) as session:
+        assert session.query(_db.Student).count() == 1
+    assert _db.get_slot_booking_counts(day, world["sh"])["13:00"] == _db.SLOT_CAPACITY

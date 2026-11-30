@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from flask import Blueprint, jsonify, make_response, send_from_directory
+from flask import Blueprint, jsonify, make_response, redirect, request, send_from_directory, url_for
 from markupsafe import escape
 
 import app_utils
@@ -21,10 +21,26 @@ def app_assets(filename):
     return send_from_directory(str(APP_DIR / "assets"), filename, max_age=31536000)
 
 
+@bp.route("/app/booking/new", strict_slashes=False)
+def staff_booking_page():
+    if not app_utils.is_authenticated():
+        return redirect(url_for("auth.login_page", next=request.full_path.rstrip("?")))
+    return _staff_booking_page()
+
+
+@app_utils.role_required("admin", "advisor", "front")
+def _staff_booking_page():
+    return _render_app_page()
+
+
 @bp.route("/app/", defaults={"rest": ""})
 @bp.route("/app/<path:rest>")
 @app_utils.page_login_required
 def app_page(rest):
+    return _render_app_page()
+
+
+def _render_app_page():
     index = APP_DIR / "index.html"
     if not index.is_file():
         return "前端尚未构建：请在 frontend/ 运行 npm run build", 503

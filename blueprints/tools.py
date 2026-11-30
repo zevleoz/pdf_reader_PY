@@ -14,6 +14,7 @@ from flask import (Blueprint, current_app, jsonify, render_template, request,
 from sqlalchemy.exc import IntegrityError
 
 import db as _db
+from blueprints.auth import _csrf_required
 import extract
 import evaluation_rules as _eval_rules
 from minutes_schema import validate_minutes, minutes_to_markdown
@@ -711,6 +712,56 @@ def _staff_booking_location(raw, *, active_only):
     return _resolve_location(raw, active_only=active_only)
 
 
+def _staff_offices(user):
+    offices = _db.list_locations()
+    if user["role"] == "front":
+        allowed = set(_db.list_user_office_ids(user["user_id"]))
+        offices = [office for office in offices if office["id"] in allowed]
+    return offices
+
+
+def _staff_create_location(user, raw):
+    offices = _staff_offices(user)
+    if user["role"] == "front" and not offices:
+        return None, _err("当前账号未配置可预约的办公室，请联系管理员", 403)
+    if user["role"] == "front" and raw in (None, ""):
+        if len(offices) > 1:
+            return None, _err("请选择办公室")
+        raw = offices[0]["id"]
+    location_id, bad = _staff_booking_location(raw, active_only=True)
+    if not bad and location_id not in {office["id"] for office in offices}:
+        return None, _err("无权为该办公室预约", 403)
+    return location_id, bad
+
+
+@bp.route("/api/bookings/staff/options")
+@role_required("admin", "advisor", "front")
+def api_staff_booking_options():
+    user = current_user()
+    day_text = request.args.get("date")
+    today = _booking_now().date()
+    if day_text is None:
+        offices = _staff_offices(user)
+        return jsonify(ok=True, locations=[{"id": o["id"], "name": o["name"]} for o in offices],
+                       today=today.isoformat(),
+                       last=(today + timedelta(days=BOOKING_MAX_DAYS_AHEAD)).isoformat())
+    try:
+        day = date.fromisoformat(day_text)
+    except ValueError:
+        return _err("日期格式错误")
+    loc_id, bad = _staff_create_location(user, request.args.get("loc"))
+    bad = bad or _date_window_error(day, allow_today=True)
+    if bad:
+        return bad
+    now = _booking_now()
+    slots = _availability_slots(day, loc_id)
+    for slot in slots:
+        slot["past"] = datetime.fromisoformat(f"{day}T{slot['time_slot']}") <= now
+        if slot["past"]:
+            slot["is_available"] = False
+    return jsonify(ok=True, slots=slots)
+
+
 def _booking_now():
     return datetime.now(ZoneInfo("Asia/Shanghai")).replace(tzinfo=None)
 
@@ -854,12 +905,24 @@ def _handoff_forbidden(booking: dict):
     return _err("无权访问该预约", 403)
 
 
+def _booking_actions(booking, role):
+    partner = booking.get("source") == "partner"
+    return {
+        "can_cancel": booking["status"] in ("pending", "confirmed")
+                      and (role == "admin" or (role == "advisor" and not partner)),
+        "can_delete": role == "admin" and booking["status"] == "cancelled"
+                      and not partner and not booking["from_invite"],
+    }
+
+
 def _handoff_payload(booking: dict) -> dict:
     import questionnaire_store as _qs
     account = _qs.get_student_account(booking["student_id"]) if booking.get("student_id") else None
+    source = booking.get("source") or ""
     return {
         **booking,
-        "source_label": _source_label(booking.get("source") or ""),
+        **_booking_actions(booking, current_user()["role"]),
+        "source_label": _source_label(source),
         "account": {
             "exists": bool(account),
             "username": (account or {}).get("username") or "",
@@ -970,6 +1033,9 @@ def api_bookings():
         for b in bookings:
             b["student_email"] = ""
             b["student_phone"] = ""
+    role = current_user()["role"]
+    for booking in bookings:
+        booking.update(_booking_actions(booking, role))
     return jsonify({"ok": True, "bookings": bookings})
 
 
@@ -979,15 +1045,47 @@ def api_booking_complete(booking_id):
     try:
         sid = _db.complete_booking(booking_id)
         return jsonify({"ok": True, "student_id": sid})
-    except ValueError as e:
-        return jsonify({"ok": False, "error": str(e)}), 404
+    except _db.BookingChangeError as exc:
+        return _err(str(exc), exc.status)
+
+
+def _change_booking(booking_id, *, remove=False):
+    user = current_user()
+    is_admin = user["role"] == "admin"
+    try:
+        changed = _db.change_booking(booking_id, remove=remove, actor_id=user["user_id"],
+                                     advisor_scope=None if is_admin else _advisor_scope(),
+                                     is_admin=is_admin)
+    except _db.BookingChangeError as exc:
+        return _err(str(exc), exc.status)
+    if changed:
+        current_app.logger.warning("booking %s id=%s operator=%s",
+                                "deleted" if remove else "cancelled", booking_id, user["user_id"])
+    return jsonify(ok=True)
 
 
 @bp.route("/api/booking/<int:booking_id>/cancel", methods=["POST"])
-@admin_required
+@role_required("admin", "advisor")
+@_csrf_required
 def api_booking_cancel(booking_id):
-    _db.update_booking_status(booking_id, "cancelled")
-    return jsonify({"ok": True})
+    return _change_booking(booking_id)
+
+
+@bp.route("/api/bookings/cancelled")
+@role_required("admin")
+def api_cancelled_bookings():
+    loc_id, bad = _resolve_location(request.args.get("loc"), active_only=False)
+    if bad:
+        return bad
+    try:
+        start = date.fromisoformat(request.args.get("start", ""))
+        bookings = _db.get_week_bookings(loc_id, start, cancelled=True)
+    except (ValueError, OverflowError):
+        return _err("日期格式错误")
+    return jsonify(ok=True, bookings=[{
+        "id": b["id"], "student_name": b["student_name"],
+        "appointment_time": b["appointment_time"].isoformat(),
+    } for b in bookings])
 
 
 # ---------------------------------------------------------------------------
@@ -1047,12 +1145,16 @@ def api_bookings_week():
 
 
 @bp.route("/api/bookings/staff", methods=["POST"])
-@admin_required
+@role_required("admin", "advisor", "front")
+@_csrf_required
 def api_booking_staff():
     """员工代约：student_code 关联已有学生，或 new_name 新建学生。可约今天。"""
-    data = request.get_json(force=True, silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return _err("预约参数错误")
     user = current_user()
     created_by = user["user_id"]
+    front = user["role"] == "front"
     request_id = data.get("request_id")
     if request_id is not None:
         try:
@@ -1060,60 +1162,86 @@ def api_booking_staff():
         except (AttributeError, TypeError, ValueError):
             return _err("预约请求编号无效")
 
-    def existing_booking():
-        return _db.get_staff_booking_by_request(created_by, request_id) if request_id else None
-
-    def receipt(booking_id, source):
-        return jsonify({"ok": True, "booking_id": booking_id,
-                        "source": source, "source_label": _source_label(source)})
-
-    existing = existing_booking()
-    if existing:
-        return receipt(**existing)
-
-    loc_id, bad = _staff_booking_location(data.get("location_id"), active_only=False)
+    code = data.get("student_code") or ""
+    new_name = data.get("new_name") or ""
+    if not isinstance(code, str) or not isinstance(new_name, str):
+        return _err("学生参数错误")
+    code, new_name = code.strip(), new_name.strip()
+    if front and code:
+        return _err("已有档案的学生请由导师预约", 403)
+    if bool(code) == bool(new_name) or len(new_name) > 100:
+        return _err("请选择已有学生，或填写新学生姓名（最多 100 字）")
+    loc_id, bad = _staff_create_location(user, data.get("location_id"))
     if bad:
         return bad
     appt_time, bad = _parse_appt(data)
     if bad:
         return bad
+    source = _clean_source(str(data.get("source") or ""), "internal")
+    if front and source not in ("internal", "walk_in"):
+        source = "internal"
+    scope = None if user["role"] in ("admin", "front") else _advisor_scope()
+    student = _db.get_student_by_code(code) if code else None
+    if code and not student:
+        return _err("找不到该学生", 404)
+    if student and scope is not None and (not scope or (student.get("advisor_name") or "") != scope):
+        return _err("无权访问该学生", 403)
+
+    def receipt(booking_id):
+        booking = _db.get_booking_detail(booking_id)
+        if not booking:
+            return _err("预约已删除", 409)
+        return jsonify(ok=True, booking_id=booking_id, source=booking["source"],
+                       source_label=_source_label(booking["source"]), booking={
+                           key: booking[key] for key in ("student_name", "appointment_date",
+                                                        "appointment_slot", "location_name", "status")
+                       })
+
+    def replay():
+        existing = _db.get_staff_booking_by_request(created_by, request_id) if request_id else None
+        if not existing:
+            return None
+        booking = _db.get_booking_detail(existing["booking_id"])
+        if not booking:
+            return _err("预约已删除", 409)
+        if (booking["location_id"] != loc_id or booking["appointment_time"] != appt_time.isoformat()
+                or booking["source"] != source
+                or (student and booking["student_id"] != student["id"])
+                or (not student and booking["student_name"] != new_name)):
+            return _err("预约请求编号已用于其他预约", 409)
+        return receipt(booking["id"])
+
+    previous = replay()
+    if previous is not None:
+        return previous
+    if appt_time <= _booking_now():
+        return replay() or _err("该时段已过，请选择其他时间", 409)
     bad = _date_window_error(appt_time.date(), allow_today=True) or _slot_error(loc_id, appt_time)
     if bad:
-        existing = existing_booking()
-        return receipt(**existing) if existing else bad
-    code = (data.get("student_code") or "").strip()
-    new_name = (data.get("new_name") or "").strip()
-    if bool(code) == bool(new_name):
-        return _err("请二选一：选择已有学生，或填写新学生姓名")
-    source = _clean_source(data.get("source"), "internal")
-    requester_name = (data.get("requester_name") or "").strip() or user.get("display_name") or ""
-    scope = _advisor_scope()
+        return replay() or bad
+    requester = (str(data.get("requester_name") or "").strip() if not front else "")
     shared = dict(appointment_time=appt_time, location_id=loc_id, capacity=SLOT_CAPACITY,
-                  source=source, requester_name=requester_name, created_by=created_by,
-                  staff_request_id=request_id)
-
+                  source=source, requester_name=requester or user.get("display_name") or "",
+                  created_by=created_by, staff_request_id=request_id)
     try:
-        if code:
-            st = _db.get_student_by_code(code)
-            if not st:
-                return _err("找不到该学生", 404)
-            if scope is not None and (st.get("advisor_name") or "") != scope:
-                return _err("无权访问该学生", 403)
+        if student:
             booking_id = _db.add_booking(
-                student_name=st["name"], advisor_name=st.get("advisor_name") or "",
-                school=st.get("school") or "", single_parent=st.get("single_parent") or "false",
-                student_id=st["id"], **shared)
+                student_name=student["name"], advisor_name=student.get("advisor_name") or "",
+                school=student.get("school") or "", single_parent=student.get("single_parent") or "false",
+                student_id=student["id"], **shared)
         else:
             _, booking_id = _db.create_booking_with_student(
                 student_name=new_name, advisor_name=scope or "", match_existing=False, **shared)
+    except _db.BookingChangeError as exc:
+        return _err(str(exc), exc.status)
     except (_db.SlotUnavailable, IntegrityError) as exc:
-        existing = existing_booking()
-        if existing:
-            return receipt(**existing)
+        previous = replay()
+        if previous is not None:
+            return previous
         if isinstance(exc, _db.SlotUnavailable):
             return _slot_race_error(exc)
         raise
-    return receipt(booking_id, source)
+    return receipt(booking_id)
 
 
 @bp.route("/api/handoff/bookings")
@@ -1358,9 +1486,14 @@ def api_get_availability():
     loc_id, bad = _resolve_location(request.args.get("loc"), active_only=True)
     if bad:
         return bad
+    return jsonify(ok=True, date=date_str, location_id=loc_id,
+                   slots=_availability_slots(date_val, loc_id))
+
+
+def _availability_slots(date_val, loc_id):
     entries = _db.get_availability(date_val, loc_id)
     booking_counts = _db.get_slot_booking_counts(date_val, loc_id)
-    capacities = _db.slot_capacity_range(date_val, date_val, loc_id).get(date_str, {})
+    capacities = _db.slot_capacity_range(date_val, date_val, loc_id).get(date_val.isoformat(), {})
     # Build full slot list: no record = available (admin closes slots manually)
     all_slots = []
     available_map = {e["time_slot"]: e["is_available"] for e in entries}
@@ -1374,7 +1507,7 @@ def api_get_availability():
             "is_available": is_av,
             "is_open": is_open,
         })
-    return jsonify({"ok": True, "date": date_str, "location_id": loc_id, "slots": all_slots})
+    return all_slots
 
 
 @bp.route("/api/availability/month")
@@ -1466,13 +1599,12 @@ def api_availability_bulk():
 
 
 @bp.route("/api/booking/<int:booking_id>", methods=["DELETE"])
-@admin_required
+@role_required("admin")
+@_csrf_required
 def api_delete_booking(booking_id):
-    try:
-        _db.delete_booking(booking_id)
-        return jsonify({"ok": True})
-    except Exception as e:
-        return jsonify({"ok": False, "error": str(e)}), 500
+    return _change_booking(booking_id, remove=True)
+
+
 PROMPT_VERSIONS_DIR = BASE_DIR / "prompts" / "versions"
 PROMPT_VERSIONS_DIR.mkdir(parents=True, exist_ok=True)
 

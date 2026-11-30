@@ -129,6 +129,17 @@ class Booking(Base):
     )
 
 
+class BookingRemoval(Base):
+    """Keep deleted staff request keys from creating a second reservation on retry."""
+    __tablename__ = "booking_removals"
+    booking_id = Column(Integer, primary_key=True)
+    removed_by = Column(Integer, nullable=False)
+    removed_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    created_by = Column(Integer)
+    staff_request_id = Column(String(36))
+    __table_args__ = (Index("ix_removed_staff_request", "created_by", "staff_request_id"),)
+
+
 class PartnerStudent(Base):
     __tablename__ = "partner_students"
     partner_id = Column(String(128), primary_key=True)
@@ -1214,7 +1225,18 @@ def _insert_booking_student(sess: Session, **fields: Any) -> Student:
 
 
 def _insert_booking(sess: Session, **fields: Any) -> Booking:
+    if fields.get("staff_request_id") and sess.execute(select(BookingRemoval.booking_id).where(
+        BookingRemoval.created_by == fields["created_by"],
+        BookingRemoval.staff_request_id == fields["staff_request_id"],
+    )).first():
+        raise BookingChangeError("这次预约已删除，请重新发起预约", 409)
     booking = Booking(status="pending", **fields)
+    if sess.bind.dialect.name == "sqlite":
+        removed_max = sess.execute(select(func.max(BookingRemoval.booking_id))).scalar()
+        if removed_max is not None:
+            current_max = sess.execute(select(func.max(Booking.id))).scalar() or 0
+            if removed_max >= current_max:
+                booking.id = removed_max + 1
     sess.add(booking)
     sess.flush()
     _touch_location(sess, booking.location_id)
@@ -1349,6 +1371,7 @@ def get_bookings(status: Optional[str] = None) -> List[Dict[str, Any]]:
                 "location_id": booking.location_id,
                 "created_at": booking.created_at.isoformat() if booking.created_at else None,
                 "source": booking.source or "",
+                "from_invite": bool(booking.invite_token),
                 "requester_name": booking.requester_name or "",
                 "created_by": booking.created_by,
                 "assessor_id": booking.assessor_id,
@@ -1371,18 +1394,21 @@ def complete_booking(booking_id: int) -> int:
     """Mark booking completed. Student is already created at booking time.
     Returns student_id if linked, else creates one for backward compat."""
     with Session(engine) as sess:
-        stmt = select(Booking).where(Booking.id == booking_id)
-        row = sess.execute(stmt).first()
-        if not row:
-            raise ValueError(f"Booking {booking_id} not found")
-        booking = row[0]
-        if booking.student_id:
-            update_booking_status(booking_id, "completed")
-            return booking.student_id
-        # Backward compat: old bookings without student_id
-        student_id = find_or_create_student(name=booking.student_name)
-        sess.execute(update(Booking).where(Booking.id == booking_id).values(
-            status="completed", student_id=student_id))
+        _lock_booking_location(sess, None)
+        booking = sess.get(Booking, booking_id)
+        if not booking:
+            raise BookingChangeError("预约不存在", 404)
+        if booking.status == "cancelled":
+            raise BookingChangeError("已取消的预约不能标记完成", 409)
+        if not booking.student_id:
+            # Legacy unlinked bookings keep their previous name-based matching.
+            student = sess.scalars(select(Student).where(Student.name == booking.student_name)).first()
+            if not student:
+                student = _insert_booking_student(sess, name=booking.student_name)
+            booking.student_id = student.id
+        student_id = booking.student_id
+        booking.status = "completed"
+        _touch_location(sess, booking.location_id)
         sess.commit()
         return student_id
 
@@ -1491,6 +1517,50 @@ def delete_report(report_id: int) -> None:
         sess.execute(delete(SixAmProfile).where(SixAmProfile.report_id == report_id))
         sess.execute(delete(Report).where(Report.id == report_id))
         sess.commit()
+
+
+class BookingChangeError(ValueError):
+    def __init__(self, message: str, status: int):
+        super().__init__(message)
+        self.status = status
+
+
+def change_booking(booking_id: int, *, remove: bool, actor_id: int,
+                   advisor_scope: Optional[str], is_admin: bool) -> bool:
+    """Apply a local status change under the same lock as booking and assignment."""
+    with Session(engine) as sess:
+        _lock_booking_location(sess, None)
+        booking = sess.get(Booking, booking_id)
+        if booking is None:
+            if remove and sess.get(BookingRemoval, booking_id):
+                return False
+            raise BookingChangeError("预约不存在", 404)
+        if advisor_scope is not None:
+            student = sess.get(Student, booking.student_id) if booking.student_id else None
+            owner = student.advisor_name if student else booking.advisor_name
+            if not advisor_scope or (owner or "") != advisor_scope:
+                raise BookingChangeError("无权操作该预约", 403)
+        external = booking.source == "partner" or bool(sess.execute(
+            select(PartnerReservation.id).where(PartnerReservation.booking_id == booking_id)
+        ).first())
+        if external and (remove or not is_admin):
+            raise BookingChangeError("合作平台预约由管理员处理，不能永久删除", 409)
+        if remove:
+            if booking.status != "cancelled" or booking.invite_token:
+                raise BookingChangeError("仅可永久删除无家长邀请的已取消预约", 409)
+            sess.add(BookingRemoval(booking_id=booking_id, removed_by=actor_id,
+                                    created_by=booking.created_by,
+                                    staff_request_id=booking.staff_request_id))
+            sess.delete(booking)
+        else:
+            if booking.status == "cancelled":
+                return False
+            if booking.status not in ("pending", "confirmed"):
+                raise BookingChangeError("仅可取消待到访或已确认的预约", 409)
+            booking.status = "cancelled"
+        _touch_location(sess, booking.location_id)
+        sess.commit()
+        return True
 
 
 def delete_booking(booking_id: int) -> None:
@@ -1734,15 +1804,15 @@ def get_booking_counts_range(start_date: date, end_date: date,
         return result
 
 
-def get_week_bookings(location_id: int, start_date: date, days: int = 7) -> List[Dict[str, Any]]:
-    """某办公室 [start_date, start_date+days) 内的非取消预约，附学生编号与测评师。"""
+def get_week_bookings(location_id: int, start_date: date, days: int = 7, *, cancelled=False) -> List[Dict[str, Any]]:
+    """某办公室一周的有效预约，或供管理员单独查看已取消预约。"""
     from sqlalchemy.orm import aliased
     assessor = aliased(User)
     with Session(engine) as sess:
         stmt = (select(Booking, Student.student_code, assessor.display_name)
                 .outerjoin(Student, Student.id == Booking.student_id)
                 .outerjoin(assessor, assessor.id == Booking.assessor_id)
-                .where(Booking.status != "cancelled",
+                .where(Booking.status == "cancelled" if cancelled else Booking.status != "cancelled",
                        Booking.location_id == location_id,
                        Booking.appointment_time >= start_date,
                        Booking.appointment_time < start_date + timedelta(days=days))
@@ -1792,6 +1862,7 @@ def get_booking_detail(booking_id: int) -> Optional[Dict[str, Any]]:
             "appointment_date": b.appointment_time.date().isoformat() if b.appointment_time else "",
             "appointment_slot": b.appointment_time.strftime("%H:%M") if b.appointment_time else "",
             "status": b.status,
+            "from_invite": bool(b.invite_token),
             "location_id": b.location_id,
             "location_name": loc_name or "",
             "source": b.source or "",

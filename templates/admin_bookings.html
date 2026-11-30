@@ -203,6 +203,12 @@
     }
 
     // ─── 预约列表 ───
+    function escapeBookingText(value) {
+      const span = document.createElement('span');
+      span.textContent = value;
+      return span.innerHTML;
+    }
+
     async function loadBookings(status) {
       currentStatus = status;
       document.querySelectorAll('.tab').forEach(t => {
@@ -229,14 +235,19 @@
           : '<span class="badge-y4-pending">未测评</span>';
         let actions = '<div class="booking-actions">';
         if (b.status === 'pending') {
-          actions += '<button class="btn btn-sm btn-primary" onclick="completeBooking(' + b.id + ')">完成</button>'
-                   + '<button class="btn btn-sm btn-secondary" onclick="cancelBooking(' + b.id + ')">取消</button>';
+          actions += '<button class="btn btn-sm btn-primary" onclick="completeBooking(' + b.id + ')">完成</button>';
         }
-        actions += '<button class="btn btn-sm btn-secondary" style="color:var(--red);border-color:var(--red);" onclick="deleteBooking(' + b.id + ')">删除</button></div>';
+        if (b.can_cancel) {
+          actions += '<button class="btn btn-sm btn-secondary" onclick="cancelBooking(' + b.id + ')">取消预约</button>';
+        }
+        if (b.can_delete) {
+          actions += '<button class="btn btn-sm btn-secondary" style="color:var(--red);border-color:var(--red);" onclick="deleteBooking(' + b.id + ')">永久删除预约</button>';
+        }
+        actions += '</div>';
         html += '<tr>'
-          + '<td><span class="student-name">' + b.student_name + '</span></td>'
-          + '<td><span class="advisor-cell">' + (b.advisor_name || '-') + '</span></td>'
-          + '<td><span class="school-cell">' + (b.school || '-') + '</span></td>'
+          + '<td><span class="student-name">' + escapeBookingText(b.student_name) + '</span></td>'
+          + '<td><span class="advisor-cell">' + escapeBookingText(b.advisor_name || '-') + '</span></td>'
+          + '<td><span class="school-cell">' + escapeBookingText(b.school || '-') + '</span></td>'
           + '<td>' + t + '</td>'
           + '<td>' + badge + '</td>'
           + '<td>' + y4Badge + '</td>'
@@ -255,8 +266,10 @@
 
     async function cancelBooking(id) {
       if (!confirm('确认取消此预约？')) return;
-      await fetch('/api/booking/' + id + '/cancel', { method: 'POST' });
-      loadBookings(currentStatus);
+      const resp = await fetch('/api/booking/' + id + '/cancel', { method: 'POST' });
+      const data = await resp.json();
+      if (data.ok) loadBookings(currentStatus);
+      else alert(data.error || '取消失败');
     }
 
     async function deleteBooking(id) {

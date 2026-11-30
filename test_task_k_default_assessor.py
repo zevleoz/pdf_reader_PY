@@ -51,7 +51,9 @@ def world(tmp_path, monkeypatch):
 
 
 def login(client, user_id, role="admin", name="Jeff"):
+    client.environ_base["HTTP_X_CSRF_TOKEN"] = "appointment-test-token"
     with client.session_transaction() as sess:
+        sess["_csrf_token"] = "appointment-test-token"
         sess["user_id"] = user_id
         sess["username"] = name
         sess["role"] = role

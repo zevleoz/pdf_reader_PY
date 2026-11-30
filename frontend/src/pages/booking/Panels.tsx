@@ -2,10 +2,12 @@ import * as React from "react";
 import { Search } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { errorText, getJSON, postJSON } from "@/lib/api";
+import { errorText, postJSON } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 import { md, wdOf, type Loc, type Picked, type Slot, type StudentHit } from "./model";
+
+import { searchBookingStudents, useStaffBooking, type StaffBookingInput } from "./staffBookingApi";
 
 const RULE = "余位以校区日历为准。";
 
@@ -46,7 +48,7 @@ export function SlotPanel({
   const [busy, setBusy] = React.useState(false);
   const [err, setErr] = React.useState("");
   const [source, setSource] = React.useState("internal");
-  const request = React.useRef<{ body: string; id: string } | null>(null);
+  const submitBooking = useStaffBooking();
   const limit = slot.capacity ?? cap;
   const left = limit - slot.count;
   const hidden = Math.max(0, slot.count - slot.bookings.length);
@@ -66,7 +68,7 @@ export function SlotPanel({
     }
     let live = true;
     const t = window.setTimeout(() => {
-      getJSON<{ students: StudentHit[] }>("/api/students/search?q=" + encodeURIComponent(kw))
+      searchBookingStudents(kw)
         .then((r) => live && setHits(r.students || []))
         .catch(() => live && setHits([]));
     }, 180);
@@ -81,7 +83,7 @@ export function SlotPanel({
     setBusy(true);
     setErr("");
     try {
-      const body: Record<string, unknown> = {
+      const body: StaffBookingInput = {
         location_id: loc.id,
         appointment_time: slot.date + "T" + slot.time + ":00",
         source,
@@ -89,14 +91,7 @@ export function SlotPanel({
       };
       if ("isNew" in picked) body.new_name = picked.name;
       else body.student_code = picked.code;
-      const payload = JSON.stringify(body);
-      if (request.current?.body !== payload) {
-        request.current = { body: payload, id: crypto.randomUUID() };
-      }
-      const r = await postJSON<{ ok: boolean; booking_id: number }>(
-        "/api/bookings/staff", { ...body, request_id: request.current.id },
-      );
-      request.current = null;
+      const r = await submitBooking(body);
       onBooked(r.booking_id, picked.name + " · " + md(slot.date) + " " + slot.time);
     } catch (e) {
       setErr(errorText(e, "预约失败"));

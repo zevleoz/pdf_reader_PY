@@ -1,4 +1,5 @@
 import * as React from "react";
+import { Link } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
 import { errorText, getJSON } from "@/lib/api";
@@ -66,6 +67,7 @@ export default function Handoff() {
     <div>
       <PageHeader
         title="今日预约"
+        actions={isFront ? <Button asChild><Link to="/booking/new">新建预约</Link></Button> : undefined}
         sub={isFront ? "只处理本次预约与 Y4 账号交接" : "确认预约信息，把账号交给家长"}
       />
       {!isFront && offices.length > 1 ? (

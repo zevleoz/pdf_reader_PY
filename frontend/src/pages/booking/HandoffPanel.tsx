@@ -2,7 +2,7 @@ import * as React from "react";
 import { Link } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
-import { errorText, getJSON, postJSON } from "@/lib/api";
+import { deleteJSON, errorText, getJSON, postJSON } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 type Account = { exists: boolean; username: string; is_active?: number; created_at?: string | null };
@@ -15,6 +15,8 @@ export type HandoffBooking = {
   appointment_slot: string;
   location_name: string;
   status: string;
+  can_cancel?: boolean;
+  can_delete?: boolean;
   source_label: string;
   requester_name: string;
   assessor_name: string;
@@ -35,6 +37,7 @@ type HandoffProps = {
   bookingId: number;
   onClose?: () => void;
   showScheduleLink?: boolean;
+  onBookingChange?: (deleted: boolean) => void;
   onAccountChange?: (id: number, account: Account) => void;
 };
 
@@ -42,7 +45,7 @@ export default function HandoffPanel(props: HandoffProps) {
   return <BookingDetails key={props.bookingId} {...props} />;
 }
 
-function BookingDetails({ bookingId, onClose, showScheduleLink = true, onAccountChange }: HandoffProps) {
+function BookingDetails({ bookingId, onClose, showScheduleLink = true, onAccountChange, onBookingChange }: HandoffProps) {
   const [booking, setBooking] = React.useState<HandoffBooking | null>(null);
   const [password, setPassword] = React.useState("");
   const [busy, setBusy] = React.useState(false);
@@ -81,6 +84,32 @@ function BookingDetails({ bookingId, onClose, showScheduleLink = true, onAccount
         setBooking({ ...booking, account });
         onAccountChange?.(bookingId, account);
       }
+    } catch (e) {
+      setErr(errorText(e, "操作失败"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function changeBooking(remove: boolean) {
+    if (busy || !booking) return;
+    const who = [booking.student_name, booking.location_name, booking.appointment_date, booking.appointment_slot].join(" · ");
+    const message = remove ? "永久删除这条预约？学生档案将保留。" : "取消这次预约？时段将释放，请另行通知家长。";
+    if (!window.confirm(who + "\n\n" + message)) return;
+    setBusy(true);
+    setErr("");
+    setNotice("");
+    try {
+      const path = "/api/booking/" + bookingId;
+      if (remove) {
+        await deleteJSON(path);
+      } else {
+        await postJSON(path + "/cancel");
+        setPassword("");
+        await load();
+        setNotice("预约已取消，时段已释放。");
+      }
+      onBookingChange?.(remove);
     } catch (e) {
       setErr(errorText(e, "操作失败"));
     } finally {
@@ -134,6 +163,7 @@ function BookingDetails({ bookingId, onClose, showScheduleLink = true, onAccount
       </div>
 
       <div className="mb-3">
+        {booking.status === "cancelled" && <Row label="状态" value="已取消" />}
         <Row label="来源" value={booking.source_label + (booking.requester_name ? " · 经办 " + booking.requester_name : "")} />
         <Row label="测评师" value={booking.assessor_name || <span className="text-mute">未分配</span>} />
       </div>
@@ -172,6 +202,15 @@ function BookingDetails({ bookingId, onClose, showScheduleLink = true, onAccount
         </div>
         <p className="mt-2 text-[12px] text-mute">学生入口：{booking.portal_url}</p>
       </div>
+
+      {onBookingChange && (booking.can_cancel || booking.can_delete) && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {booking.can_cancel && <Button size="sm" variant="outline" className="text-attention shadow-none"
+            disabled={busy} onClick={() => void changeBooking(false)}>取消预约</Button>}
+          {booking.can_delete && <Button size="sm" variant="outline" className="text-attention shadow-none"
+            disabled={busy} onClick={() => void changeBooking(true)}>永久删除预约</Button>}
+        </div>
+      )}
 
       {notice ? <p role="status" className="mt-2 text-[13px] text-ink-2">{notice}</p> : null}
       {err ? <p className="mt-2 text-[13px] text-attention">{err}</p> : null}

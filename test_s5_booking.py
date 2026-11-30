@@ -58,7 +58,9 @@ def app(world):
 
 def _login(app, user_id, role, advisor_name=""):
     c = app.test_client()
+    c.environ_base["HTTP_X_CSRF_TOKEN"] = "appointment-test-token"
     with c.session_transaction() as s:
+        s["_csrf_token"] = "appointment-test-token"
         s["user_id"], s["role"], s["advisor_name"] = user_id, role, advisor_name
     return c
 

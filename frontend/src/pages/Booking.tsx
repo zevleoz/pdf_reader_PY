@@ -1,6 +1,6 @@
 import * as React from "react";
 import { shanghaiOfficeId } from "@/lib/offices";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { CalendarClock, ChevronLeft, ChevronRight, Pencil, Send } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -31,6 +31,8 @@ import {
   type StudentHit,
   type Week,
 } from "./booking/model";
+
+type CancelledBooking = { id: number; student_name: string; appointment_time: string };
 
 type Toast = { id: number; text: string; kind: "ok" | "error"; undo?: () => void };
 function firstDayIdx(weekStart: string): number {
@@ -85,6 +87,11 @@ export default function Booking() {
   const [weekStart, setWeekStart] = React.useState(() => mondayOf(todayKey()));
   const [week, setWeek] = React.useState<Week | null>(null);
   const [ahead, setAhead] = React.useState<{ locId: number; start: string; slots: Slot[] } | null>(null);
+  const [showCancelled, setShowCancelled] = React.useState(false);
+  const [cancelled, setCancelled] = React.useState<CancelledBooking[]>([]);
+  const [cancelledError, setCancelledError] = React.useState("");
+  const [cancelledLoading, setCancelledLoading] = React.useState(false);
+  const [cancelledRefresh, setCancelledRefresh] = React.useState(0);
   const [failed, setFailed] = React.useState(false);
   const [sel, setSel] = React.useState<Cell | null>(null);
   const [picked, setPicked] = React.useState<Picked | null>(null);
@@ -367,9 +374,29 @@ export default function Booking() {
   const sub = loc ? [loc.name, updatedText(week?.location.updated_at)].filter(Boolean).join(" · ") : "";
   const range = md(days[0]) + " – " + md(days[6]);
 
+  React.useEffect(() => {
+    if (!isAdmin || !showCancelled || locId == null) return;
+    let live = true;
+    setCancelledLoading(true);
+    setCancelled([]);
+    setCancelledError("");
+    getJSON<{ bookings: CancelledBooking[] }>(
+      `/api/bookings/cancelled?loc=${locId}&start=${weekStart}`,
+    ).then(({ bookings }) => live && setCancelled(bookings))
+      .catch((e) => live && setCancelledError(errorText(e, "无法载入已取消预约")))
+      .finally(() => live && setCancelledLoading(false));
+    return () => { live = false; };
+  }, [isAdmin, showCancelled, locId, weekStart, cancelledRefresh]);
+
+  const createParams = new URLSearchParams({ from: "calendar" });
+  if (locId) createParams.set("loc", String(locId));
+  if (presetCode) createParams.set("student", presetCode);
   const actions = (
     <div className="flex flex-col items-start gap-1 md:items-end">
       <div className="flex flex-wrap gap-2">
+        {canBook && <Button variant="outline" className="border-rule shadow-none" asChild>
+          <Link to={"/booking/new?" + createParams}>新建预约</Link>
+        </Button>}
         {isAdmin ? (
           <Button
             variant={edit ? "default" : "outline"}
@@ -516,6 +543,28 @@ export default function Booking() {
 
       <div className="grid grid-cols-1 gap-6 md:grid-cols-[minmax(0,1fr)_330px] min-[1180px]:grid-cols-[minmax(0,1fr)_372px] md:items-start">
         <div className="min-w-0">
+          {isAdmin && <div className="mb-3">
+            <Button size="sm" variant="outline" className="border-rule shadow-none"
+              aria-expanded={showCancelled} onClick={() => setShowCancelled((visible) => !visible)}>
+              {showCancelled ? "收起已取消" : "查看已取消"}
+            </Button>
+            {showCancelled && <div className="mt-2 border border-line p-2">
+              <p className="text-[13px] text-mute">本周 · {loc?.name || "请选择办公室"}</p>
+              {cancelledLoading && <p role="status">正在载入…</p>}
+              {cancelledError && <p role="alert">{cancelledError}</p>}
+              {!cancelledLoading && !cancelledError && !cancelled.length && <p className="text-sm">本周没有已取消的预约。</p>}
+              {cancelled.map((item) => <button type="button" key={item.id}
+                className="block w-full border-b border-line px-2 py-2 text-left text-sm hover:bg-sunk"
+                onClick={() => {
+                  setSend(false);
+                  setSel(null);
+                  setMyAvail(false);
+                  setHandoffId(item.id);
+                }}>
+                {item.student_name} · {item.appointment_time.slice(0, 16).replace("T", " ")}
+              </button>)}
+            </div>}
+          </div>}
           <div className="mb-3.5 flex flex-wrap items-center gap-2">
             <span className="text-[13px] font-semibold text-ink-2">最近可约</span>
             {chips.length === 0 ? <span className="text-[13px] text-mute">{emptyMessage}</span> : null}
@@ -662,7 +711,15 @@ export default function Booking() {
           {send && loc && locs ? (
             <SendPanel locs={locs} loc={loc} setLoc={(id) => setLocId(id)} onClose={() => setSend(false)} notify={notify} />
           ) : handoffId ? (
-            <HandoffPanel bookingId={handoffId} onClose={() => setHandoffId(null)} />
+            <HandoffPanel bookingId={handoffId} onClose={() => setHandoffId(null)}
+              onBookingChange={(deleted) => {
+                if (deleted) {
+                  setHandoffId(null);
+                  notify("预约记录已永久删除");
+                }
+                setCancelledRefresh((value) => value + 1);
+                void load();
+              }} />
           ) : myAvail ? (
             <AssessorPanel onClose={() => setMyAvail(false)} onSaved={() => void load()} />
           ) : selSlot && loc ? (

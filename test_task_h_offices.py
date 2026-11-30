@@ -48,7 +48,9 @@ def world(tmp_path, monkeypatch):
 
 
 def login(client, user_id, role="admin", name="总管", office_id=None):
+    client.environ_base["HTTP_X_CSRF_TOKEN"] = "appointment-test-token"
     with client.session_transaction() as sess:
+        sess["_csrf_token"] = "appointment-test-token"
         sess["user_id"] = user_id
         sess["username"] = name
         sess["role"] = role
@@ -293,7 +295,8 @@ def test_revoke_office_lists_future_assignments_and_blocks_new_ones(world):
     assert kept and kept["assessor_id"] == world["chen"]
 
 
-def test_front_desk_sees_all_authorized_offices(world):
+def test_front_desk_sees_all_authorized_offices(world, monkeypatch):
+    monkeypatch.setattr(tools_bp, "_booking_now", lambda: datetime.combine(date.today(), datetime.min.time()))
     client = world["app"].test_client()
     login(client, world["admin"])
     today = date.today()
