@@ -6,6 +6,8 @@ export type UserRow = {
   display_name: string;
   role: Role | string;
   advisor_name?: string;
+  feishu_email?: string;
+  feishu_open_id?: string;
   student_scope?: string;
   detail_level?: string;
   m1_access?: number;
@@ -41,6 +43,7 @@ export type CreatePayload = {
   advisor_name: string;
   display_name: string;
   student_scope: string;
+  feishu_email: string;
   detail_level: string;
   m1_access: number;
   is_assessor: number;

@@ -14,6 +14,7 @@ import json
 import math
 from collections import defaultdict
 from datetime import date, datetime, timedelta
+from hmac import compare_digest
 from pathlib import Path
 from typing import List, Optional, Dict, Any, Tuple
 
@@ -285,6 +286,9 @@ class User(Base):
     advisor_name = Column(String(100))
     display_name = Column(String(100))
     email = Column(String(255), nullable=True)
+    # 飞书通知绑定：feishu_email 供后台展示，feishu_open_id 为实际投递地址
+    feishu_email = Column(String(255), nullable=True)
+    feishu_open_id = Column(String(100), nullable=True)
     is_active = Column(Integer, nullable=False, default=1)
     created_at = Column(DateTime, default=datetime.utcnow)
     # 账号可见范围（管理员设置）；空值/NULL 表示使用角色默认值，见 effective_account_settings
@@ -296,6 +300,17 @@ class User(Base):
     # Task C：测评师身份与所属办公室（前台账号也用 office_id 限定接待范围）
     is_assessor = Column(Integer, nullable=False, default=0)
     office_id = Column(Integer, nullable=True)
+
+
+class FeishuBindingChallenge(Base):
+    __tablename__ = "feishu_binding_challenges"
+
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    challenge_id = Column(String(32), nullable=False)
+    code_digest = Column(String(64))
+    open_id = Column(String(100))
+    requested_at = Column(DateTime, nullable=False)
+    attempts_left = Column(Integer, nullable=False)
 
 
 def init_db() -> None:
@@ -584,7 +599,9 @@ def _migrate_schema() -> None:
     for col, ddl in (("student_scope", "VARCHAR(10) DEFAULT ''"),
                      ("detail_level", "VARCHAR(10) DEFAULT ''"),
                      ("m1_access", "INTEGER"),
-                     ("m1_admin", "INTEGER")):
+                     ("m1_admin", "INTEGER"),
+                     ("feishu_email", "VARCHAR(255)"),
+                     ("feishu_open_id", "VARCHAR(100)")):
         if col not in user_cols:
             try:
                 cursor.execute(f"ALTER TABLE users ADD COLUMN {col} {ddl}")
@@ -621,6 +638,8 @@ def _ensure_ops_schema() -> None:
     add_columns("users", [
         ("is_assessor", "INTEGER NOT NULL DEFAULT 0"),
         ("office_id", "INTEGER"),
+        ("feishu_email", "VARCHAR(255)"),
+        ("feishu_open_id", "VARCHAR(100)"),
     ])
     with engine.begin() as conn:
         conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ux_booking_invite ON bookings (invite_token)"))
@@ -1381,18 +1400,22 @@ def get_bookings(status: Optional[str] = None) -> List[Dict[str, Any]]:
         return results
 
 
-def update_booking_status(booking_id: int, status: str) -> None:
+def update_booking_status(booking_id: int, status: str) -> bool:
+    """Update the booking and return whether its status changed."""
     with Session(engine) as sess:
         row = sess.execute(select(Booking.location_id).where(Booking.id == booking_id)).first()
         _touch_location(sess, row[0] if row else None)
-        stmt = update(Booking).where(Booking.id == booking_id).values(status=status)
-        sess.execute(stmt)
+        stmt = update(Booking).where(
+            Booking.id == booking_id, Booking.status.is_distinct_from(status)
+        ).values(status=status)
+        changed = sess.execute(stmt).rowcount > 0
         sess.commit()
+        return changed
 
 
-def complete_booking(booking_id: int) -> int:
+def complete_booking(booking_id: int) -> tuple[int, bool]:
     """Mark booking completed. Student is already created at booking time.
-    Returns student_id if linked, else creates one for backward compat."""
+    Return the student ID and whether the booking status changed."""
     with Session(engine) as sess:
         _lock_booking_location(sess, None)
         booking = sess.get(Booking, booking_id)
@@ -1407,10 +1430,12 @@ def complete_booking(booking_id: int) -> int:
                 student = _insert_booking_student(sess, name=booking.student_name)
             booking.student_id = student.id
         student_id = booking.student_id
-        booking.status = "completed"
-        _touch_location(sess, booking.location_id)
+        changed = booking.status != "completed"
+        if changed:
+            booking.status = "completed"
+            _touch_location(sess, booking.location_id)
         sess.commit()
-        return student_id
+        return student_id, changed
 
 
 # ─── Delete operations ─────────────────────────────────────────
@@ -1935,6 +1960,21 @@ def get_booking_detail(booking_id: int) -> Optional[Dict[str, Any]]:
             "assessor_id": assessor_id,
             "assessor_name": assessor_name or "",
             "assigned_at": b.assigned_at.isoformat() if b.assigned_at else None,
+        }
+
+
+def get_booking_notification(booking_id: int) -> Optional[Dict[str, Any]]:
+    """预约通知所需的最小字段（不含联系人等敏感信息）。"""
+    with Session(engine) as sess:
+        b = sess.get(Booking, int(booking_id))
+        if not b:
+            return None
+        return {
+            "student_name": b.student_name,
+            "appointment_time": b.appointment_time.isoformat() if b.appointment_time else None,
+            "advisor_name": b.advisor_name or "",
+            "school": b.school or "",
+            "notes": b.notes or "",
         }
 
 
@@ -3908,6 +3948,8 @@ def _row_to_user_dict(u: "User") -> Dict[str, Any]:
         "role": u.role,
         "advisor_name": u.advisor_name or "",
         "display_name": u.display_name or "",
+        "feishu_email": u.feishu_email or "",
+        "feishu_open_id": u.feishu_open_id or "",
         "is_active": int(u.is_active or 0),
         "is_assessor": int(u.is_assessor or 0),
         "office_id": u.office_id,
@@ -4027,7 +4069,9 @@ def update_user(user_id: int, password: Optional[str] = None,
                 student_scope: Optional[str] = None, detail_level: Optional[str] = None,
                 m1_access: Any = None, m1_admin: Any = None,
                 is_assessor: Any = None, office_id: Any = None,
-                office_ids: Optional[List[int]] = None) -> bool:
+                office_ids: Optional[List[int]] = None,
+                feishu_email: Optional[str] = None,
+                feishu_open_id: Optional[str] = None) -> bool:
     """更新用户可控字段（改密/改角色/停用/改名/可见范围/测评师）。返回是否更新成功。
 
     可见范围三项：None 不改，"" 恢复角色默认值。改角色且未同时提供时恢复新角色的默认值，
@@ -4050,6 +4094,10 @@ def update_user(user_id: int, password: Optional[str] = None,
         values["display_name"] = display_name or None
     if is_active is not None:
         values["is_active"] = int(bool(is_active))
+    if feishu_email is not None:
+        values["feishu_email"] = feishu_email or None
+    if feishu_open_id is not None:
+        values["feishu_open_id"] = feishu_open_id or None
     if office_id is not None:
         values["office_id"] = int(office_id) if office_id != "" else None
     if is_assessor is not None:
@@ -4199,6 +4247,90 @@ def has_unfinished_bookings(user_id: int) -> bool:
                 Booking.appointment_time >= datetime.now(),
             )).scalar()
         return bool(future)
+
+
+def reserve_feishu_binding(user_id: int, challenge_id: str, code_digest: str) -> bool:
+    """Reserve one send per account per minute, across workers and login sessions."""
+    if engine.dialect.name == "postgresql":
+        from sqlalchemy.dialects.postgresql import insert as upsert
+    else:
+        from sqlalchemy.dialects.sqlite import insert as upsert
+
+    now = datetime.utcnow()
+    challenge = FeishuBindingChallenge
+    values = dict(challenge_id=challenge_id, code_digest=code_digest, open_id=None,
+                  requested_at=now, attempts_left=5)
+    stmt = upsert(challenge).values(user_id=user_id, **values).on_conflict_do_update(
+        index_elements=[challenge.user_id], set_=values,
+        where=challenge.requested_at <= now - timedelta(minutes=1),
+    )
+    with Session(engine) as sess, sess.begin():
+        return sess.execute(stmt).rowcount == 1
+
+
+def mark_feishu_binding_sent(user_id: int, challenge_id: str, open_id: str) -> None:
+    challenge = FeishuBindingChallenge
+    with Session(engine) as sess, sess.begin():
+        sess.execute(update(challenge).where(
+            challenge.user_id == user_id, challenge.challenge_id == challenge_id,
+        ).values(open_id=open_id))
+
+
+def confirm_feishu_binding(user_id: int, challenge_id: str, code_digest: str) -> bool:
+    """Count attempts and consume the successful challenge in the binding transaction."""
+    challenge = FeishuBindingChallenge
+    with Session(engine) as sess, sess.begin():
+        pending = sess.execute(update(challenge).where(
+            challenge.user_id == user_id, challenge.challenge_id == challenge_id,
+            challenge.requested_at > datetime.utcnow() - timedelta(minutes=10),
+            challenge.attempts_left > 0, challenge.open_id.is_not(None),
+        ).values(attempts_left=challenge.attempts_left - 1))
+        if pending.rowcount != 1:
+            return False
+        row = sess.get(challenge, user_id)
+        if not compare_digest(row.code_digest or "", code_digest):
+            return False
+        bound = sess.execute(update(User).where(
+            User.id == user_id, User.is_active == 1, User.role.in_(("admin", "advisor")),
+        ).values(feishu_open_id=row.open_id, feishu_email=None))
+        row.open_id = None
+        row.code_digest = None
+        row.attempts_left = 0
+        return bound.rowcount == 1
+
+
+def get_feishu_open_ids_for_advisor(advisor_name: str) -> List[str]:
+    """返回某顾问名下、已绑定飞书且启用的用户 open_id（去重）。"""
+    name = (advisor_name or "").strip()
+    if not name:
+        return []
+    with Session(engine) as sess:
+        rows = sess.execute(
+            select(User).where(
+                User.advisor_name == name,
+                User.is_active == 1,
+                User.role != "viewer",
+            )
+        ).all()
+    return _collect_feishu_open_ids(rows)
+
+
+def get_feishu_open_ids_for_admins() -> List[str]:
+    """返回已绑定飞书的启用管理员 open_id：管理员默认接收全部预约通知。"""
+    with Session(engine) as sess:
+        rows = sess.execute(
+            select(User).where(User.role == "admin", User.is_active == 1)
+        ).all()
+    return _collect_feishu_open_ids(rows)
+
+
+def _collect_feishu_open_ids(rows) -> List[str]:
+    open_ids: List[str] = []
+    for row in rows:
+        open_id = (row[0].feishu_open_id or "").strip()
+        if open_id and open_id not in open_ids:
+            open_ids.append(open_id)
+    return open_ids
 
 
 def delete_user(user_id: int) -> bool:

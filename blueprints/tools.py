@@ -17,6 +17,7 @@ import db as _db
 from blueprints.auth import _csrf_required
 import extract
 import evaluation_rules as _eval_rules
+import feishu_notify
 from minutes_schema import validate_minutes, minutes_to_markdown
 from minutes_docx import build_minutes_docx
 from app_utils import (BASE_DIR, DATA_DIR, admin_required, role_required,
@@ -1060,6 +1061,7 @@ def api_booking():
         if invite and _db.get_booking_by_invite(invite):
             return _err("该邀请链接已预约过，请联系顾问", 409)
         raise
+    feishu_notify.notify_booking(booking_id, "created")
     return jsonify({"ok": True, "booking_id": booking_id, "student_id": student_id})
 
 
@@ -1092,7 +1094,9 @@ def api_bookings():
 @admin_required
 def api_booking_complete(booking_id):
     try:
-        sid = _db.complete_booking(booking_id)
+        sid, changed = _db.complete_booking(booking_id)
+        if changed:
+            feishu_notify.notify_booking(booking_id, "completed")
         return jsonify({"ok": True, "student_id": sid})
     except _db.BookingChangeError as exc:
         return _err(str(exc), exc.status)
@@ -1110,6 +1114,8 @@ def _change_booking(booking_id, *, remove=False):
     if changed:
         current_app.logger.warning("booking %s id=%s operator=%s",
                                 "deleted" if remove else "cancelled", booking_id, user["user_id"])
+        if not remove:
+            feishu_notify.notify_booking(booking_id, "cancelled")
     return jsonify(ok=True)
 
 
@@ -1295,6 +1301,7 @@ def api_booking_staff():
         if isinstance(exc, _db.SlotUnavailable):
             return _slot_race_error(exc)
         raise
+    feishu_notify.notify_booking(booking_id, "created")
     return receipt(booking_id)
 
 
@@ -1337,6 +1344,8 @@ def api_manage_own_booking(booking_id):
     if changed:
         current_app.logger.warning("booking %s id=%s operator=%s",
                                    "rescheduled" if fields else "cancelled", booking_id, user["user_id"])
+        if request.method == "POST":
+            feishu_notify.notify_booking(booking_id, "cancelled")
     return jsonify(ok=True, booking_id=booking_id)
 
 

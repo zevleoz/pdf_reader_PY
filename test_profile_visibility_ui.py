@@ -82,12 +82,10 @@ def _body(client, url):
 
 
 # ── 1. 账号页控件 ────────────────────────────────────────────────
-def test_account_screen_has_visibility_controls(world, app):
-    body = _body(_client(app, world.admin_id, "admin"), "/system/users")
-    for control in ('id="nsc"', 'id="ndl"', 'id="nm1"'):
-        assert control in body
-    assert "只读" in body
-    assert "查阅者" not in body
+def test_account_screen_bookmark_opens_current_editor(world, app):
+    response = _client(app, world.admin_id, "admin").get("/system/users")
+    assert response.status_code == 302
+    assert response.headers["Location"] == "/app/users"
 
 
 # ── 2. M1 权限打开的顾问 ────────────────────────────────────────

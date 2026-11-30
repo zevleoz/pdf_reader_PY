@@ -14,6 +14,7 @@ type FormState = {
   role: Role;
   advisor_name: string;
   display_name: string;
+  feishu_email: string;
   student_scope: string;
   detail_level: string;
   m1_access: boolean;
@@ -28,6 +29,7 @@ function initialForm(): FormState {
     role: "viewer",
     advisor_name: "",
     display_name: "",
+    feishu_email: "",
     office_ids: [],
     is_assessor: false,
     ...ROLE_DEFAULTS.viewer,
@@ -110,6 +112,7 @@ export default function UserCreateForm({
       role: form.role,
       advisor_name,
       display_name: form.display_name.trim(),
+      feishu_email: form.feishu_email.trim(),
       student_scope: form.student_scope,
       detail_level: form.detail_level,
       m1_access: form.m1_access ? 1 : 0,
@@ -123,7 +126,7 @@ export default function UserCreateForm({
     }
 
     setNotice("已创建：" + username);
-    setForm((current) => ({ ...applyRole(current, current.role), username: "", password: "", advisor_name: "", display_name: "" }));
+    setForm((current) => ({ ...applyRole(current, current.role), username: "", password: "", advisor_name: "", display_name: "", feishu_email: "" }));
   }
 
   return (
@@ -239,6 +242,18 @@ export default function UserCreateForm({
             placeholder="显示名"
             disabled={busy}
             onChange={(event) => setForm((current) => ({ ...current, display_name: event.target.value }))}
+          />
+        </div>
+
+        <div className="grid gap-1.5">
+          <Label htmlFor="nf">飞书通讯录邮箱（可选）</Label>
+          <Input
+            id="nf"
+            type="email"
+            value={form.feishu_email}
+            autoComplete="off"
+            disabled={busy}
+            onChange={(event) => setForm((current) => ({ ...current, feishu_email: event.target.value }))}
           />
         </div>
 

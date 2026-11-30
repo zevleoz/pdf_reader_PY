@@ -12,6 +12,7 @@ type Profile = {
   display_name: string;
   role: string;
   role_label: string;
+  feishu_bound: boolean;
   error?: string;
 };
 
@@ -19,6 +20,124 @@ type ProfileState =
   | { status: "loading" }
   | { status: "ready"; profile: Profile }
   | { status: "error"; error: string };
+
+function FeishuNotifications({ initiallyBound }: { initiallyBound: boolean }) {
+  const [bound, setBound] = React.useState(initiallyBound);
+  const [mobile, setMobile] = React.useState("");
+  const [code, setCode] = React.useState("");
+  const [challengeId, setChallengeId] = React.useState("");
+  const [busy, setBusy] = React.useState<"send" | "verify" | null>(null);
+  const [cooldown, setCooldown] = React.useState(false);
+  const [error, setError] = React.useState("");
+  const [notice, setNotice] = React.useState("");
+
+  React.useEffect(() => {
+    if (!cooldown) return;
+    const timer = window.setTimeout(() => setCooldown(false), 60_000);
+    return () => window.clearTimeout(timer);
+  }, [cooldown]);
+
+  async function requestCode(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || cooldown) return;
+    setBusy("send");
+    setError("");
+    setNotice("");
+    try {
+      const result = await postJSON<{ ok: true; challenge_id: string }>("/api/account/feishu/code", { mobile });
+      setChallengeId(result.challenge_id);
+      setCode("");
+      setCooldown(true);
+      setNotice("请查看飞书机器人私聊。验证码 10 分钟内有效，60 秒后可重新获取。");
+    } catch (err) {
+      setError(errorText(err, "暂时无法获取验证码"));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function verifyCode(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !challengeId) return;
+    setBusy("verify");
+    setError("");
+    setNotice("");
+    try {
+      await postJSON("/api/account/feishu/verify", { challenge_id: challengeId, code });
+      setBound(true);
+      setChallengeId("");
+      setMobile("");
+      setCode("");
+      setNotice("飞书已绑定，预约通知将发到这个飞书账号。");
+    } catch (err) {
+      setError(errorText(err, "验证码校验失败"));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <section className="mt-7 max-w-[560px] border-t-2 border-rule pt-[9px]" aria-labelledby="settings-feishu-title">
+      <div className="mb-2.5 flex items-center justify-between gap-2">
+        <h2 id="settings-feishu-title" className="text-sm font-bold">飞书预约通知</h2>
+        <span className={bound ? "text-xs text-s0" : "text-xs text-mute"}>{bound ? "已绑定" : "未绑定"}</span>
+      </div>
+
+      <form className="space-y-2" onSubmit={(event) => void requestCode(event)}>
+        <Label htmlFor="set-feishu-mobile">飞书绑定手机号</Label>
+        <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
+          <Input
+            id="set-feishu-mobile"
+            type="tel"
+            autoComplete="tel"
+            value={mobile}
+            maxLength={32}
+            required
+            disabled={busy !== null}
+            aria-describedby="set-feishu-mobile-help"
+            onChange={(event) => {
+              setMobile(event.target.value);
+              setChallengeId("");
+              setCode("");
+              setError("");
+              setNotice("");
+            }}
+          />
+          <Button type="submit" variant="outline" disabled={busy !== null || cooldown || !mobile.trim()}>
+            {busy === "send" ? "正在发送…" : "获取飞书验证码"}
+          </Button>
+        </div>
+        <p id="set-feishu-mobile-help" className="text-xs text-mute">
+          验证码发到飞书私聊。境外号码请加区号。{bound ? "验证通过后才会替换现有绑定。" : ""}
+        </p>
+      </form>
+
+      {challengeId ? (
+        <form className="mt-4 space-y-2" onSubmit={(event) => void verifyCode(event)}>
+          <Label htmlFor="set-feishu-code">6 位验证码</Label>
+          <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
+            <Input
+              id="set-feishu-code"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              value={code}
+              disabled={busy !== null}
+              onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))}
+            />
+            <Button type="submit" disabled={busy !== null || code.length !== 6}>
+              {busy === "verify" ? "正在验证…" : "验证并绑定"}
+            </Button>
+          </div>
+          <p className="text-xs text-mute">收不到验证码时，请核对飞书绑定手机号，或请管理员检查通知应用的可用范围。</p>
+        </form>
+      ) : null}
+
+      {error ? <p role="alert" className="mt-2 text-sm text-attention">{error}</p> : null}
+      {notice ? <p role="status" className="mt-2 text-sm text-s0">{notice}</p> : null}
+    </section>
+  );
+}
 
 export default function Settings() {
   const [profileState, setProfileState] = React.useState<ProfileState>({ status: "loading" });
@@ -88,10 +207,11 @@ export default function Settings() {
   }
 
   const profile = profileState.status === "ready" ? profileState.profile : null;
+  const canBindFeishu = profile?.role === "admin" || profile?.role === "advisor";
 
   return (
     <div>
-      <PageHeader title="个人设置" sub="查看当前登录账号，并修改登录密码。" />
+      <PageHeader title="个人设置" />
 
       {profileState.status === "loading" ? (
         <p className="text-mute">正在载入账号信息…</p>
@@ -122,6 +242,8 @@ export default function Settings() {
             </dl>
             <p className="mt-2 text-xs text-mute">登录名与身份由管理员维护，不在此修改。</p>
           </section>
+
+          {canBindFeishu ? <FeishuNotifications initiallyBound={profile.feishu_bound} /> : null}
 
           <section
             className="mt-7 max-w-[560px] border-t-2 border-rule pt-[9px]"

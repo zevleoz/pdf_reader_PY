@@ -6,9 +6,24 @@ from flask import (Blueprint, abort, jsonify, redirect, render_template,
 
 import db as _db
 import app_utils
+import feishu_notify
 from app_utils import invalidate_session_user, role_required
 
 bp = Blueprint("system", __name__)
+
+
+def _bind_feishu(user_id: int, identifier: str, name: str) -> dict:
+    """解析飞书邮箱为 open_id 并保存绑定，随后发一条测试消息。"""
+    open_id = feishu_notify.resolve_open_id(identifier)
+    feishu_email = "" if identifier.startswith("ou_") else identifier
+    _db.update_user(user_id, feishu_email=feishu_email, feishu_open_id=open_id)
+    warning = ""
+    try:
+        feishu_notify.send_text(
+            open_id, f"飞书通知已绑定：{name}。之后预约的新增、完成、取消会推送到这里。")
+    except feishu_notify.FeishuError as e:
+        warning = f"绑定已保存，但测试消息发送失败：{e}"
+    return {"open_id": open_id, "warning": warning}
 
 
 def _is_full_admin() -> bool:
@@ -33,13 +48,14 @@ _M1_ADMIN_USER_FIELDS = ("id", "username", "display_name", "role", "m1_access", 
 def api_docs():
     """公开 API 文档页面（无需登录）。"""
     return render_template("api_docs.html")
+
+
 @bp.route("/system/users")
 @role_required('admin', 'advisor')
 def system_users_page():
     if not (_is_full_admin() or _is_m1_manager()):
         abort(403)
-    return render_template("users.html", nav_active="system.users",
-                           limited=not _is_full_admin())
+    return redirect("/app/users")
 
 
 @bp.route("/system/settings")
@@ -67,13 +83,16 @@ def api_users_list():
 @role_required('admin')
 def api_users_create():
     data = request.get_json(force=True, silent=True) or {}
+    username = (data.get("username") or "").strip()
+    display_name = (data.get("display_name") or "").strip()
+    feishu_email = (data.get("feishu_email") or "").strip()
     try:
         uid = _db.create_user(
-            (data.get("username") or "").strip(),
+            username,
             data.get("password") or "",
             (data.get("role") or "viewer").strip(),
             (data.get("advisor_name") or "").strip(),
-            (data.get("display_name") or "").strip(),
+            display_name,
             student_scope=data.get("student_scope"),
             m1_admin=data.get("m1_admin"),
             detail_level=data.get("detail_level"),
@@ -84,7 +103,13 @@ def api_users_create():
         )
     except ValueError as e:
         return jsonify({"ok": False, "error": str(e)}), 400
-    return jsonify({"ok": True, "id": uid})
+    warning = ""
+    if feishu_email:
+        try:
+            warning = _bind_feishu(uid, feishu_email, display_name or username)["warning"]
+        except feishu_notify.FeishuError as e:
+            warning = f"用户已创建，但飞书绑定失败：{e}"
+    return jsonify({"ok": True, "id": uid, "warning": warning})
 
 
 @bp.route("/api/users/<int:user_id>", methods=["PUT"])
@@ -162,6 +187,26 @@ def _m1_manager_update(user_id, data):
         return jsonify({"ok": False, "error": str(e)}), 400
     invalidate_session_user(user_id)
     return jsonify({"ok": True, "updated": bool(ok)})
+
+
+@bp.route("/api/users/<int:user_id>/feishu", methods=["POST"])
+@role_required('admin')
+def api_users_bind_feishu(user_id):
+    """绑定/解绑用户的飞书通知：identifier 为空表示解绑。"""
+    target = _db.get_user_by_id(user_id)
+    if not target:
+        return jsonify({"ok": False, "error": "用户不存在"}), 404
+    data = request.get_json(force=True, silent=True) or {}
+    identifier = (data.get("identifier") or "").strip()
+    if not identifier:
+        _db.update_user(user_id, feishu_email="", feishu_open_id="")
+        return jsonify({"ok": True, "bound": False})
+    try:
+        result = _bind_feishu(
+            user_id, identifier, target.get("display_name") or target.get("username"))
+    except feishu_notify.FeishuError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+    return jsonify({"ok": True, "bound": True, **result})
 
 
 @bp.route("/api/users/<int:user_id>", methods=["DELETE"])

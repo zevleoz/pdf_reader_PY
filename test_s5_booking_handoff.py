@@ -497,6 +497,9 @@ def test_shared_booking_link_keeps_family_invitations_and_legacy_staff_bookmarks
 
 def test_staff_can_list_reschedule_and_cancel_only_their_reservations(world, monkeypatch):
     monkeypatch.setattr(tools_bp, "_booking_now", lambda: datetime(2026, 11, 30, 8))
+    notifications = []
+    monkeypatch.setattr(tools_bp.feishu_notify, "notify_booking",
+                        lambda booking_id, event: notifications.append((booking_id, event)))
     app = world["app"]
     owner, stranger, admin, family = [app.test_client() for _ in range(4)]
     login(owner, world["front_sh"], "front", "前台小周")
@@ -539,3 +542,13 @@ def test_staff_can_list_reschedule_and_cancel_only_their_reservations(world, mon
     assert owner.post(path).status_code == 200
     assert owner.post(path).status_code == 200
     assert _db.staff_bookings(world["front_sh"])[0]["status"] == "cancelled"
+    assert notifications == [(booking_id, "created"), (booking_id, "cancelled")]
+
+    parent_booking = family.post("/api/booking", json={
+        "student_name": "虚构家长学员", "appointment_time": "2026-12-01T15:00",
+    }).json["booking_id"]
+    complete = f"/api/booking/{parent_booking}/complete"
+    first = admin.post(complete)
+    assert first.status_code == 200
+    assert admin.post(complete).json == first.json
+    assert notifications[-2:] == [(parent_booking, "created"), (parent_booking, "completed")]

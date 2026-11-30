@@ -20,6 +20,7 @@ type Props = {
   onToggleActive: (user: UserRow) => void;
   onResetPassword: (user: UserRow) => void;
   onEditAdvisor: (user: UserRow) => void;
+  onEditFeishu: (user: UserRow) => void;
   onDelete: (user: UserRow) => void;
 };
 
@@ -112,18 +113,19 @@ function LimitedTable({ users, meId, busyIds, onM1, onM1Admin }: Pick<Props, "us
 }
 
 export default function UserTable(props: Props) {
-  const { users, limited, meId, busyIds, locations, onRole, onOffice, onAssessor, onScope, onDetail, onM1, onM1Admin, onToggleActive, onResetPassword, onEditAdvisor, onDelete } = props;
+  const { users, limited, meId, busyIds, locations, onRole, onOffice, onAssessor, onScope, onDetail, onM1, onM1Admin, onToggleActive, onResetPassword, onEditAdvisor, onEditFeishu, onDelete } = props;
 
   if (limited) {
     return <LimitedTable users={users} meId={meId} busyIds={busyIds} onM1={onM1} onM1Admin={onM1Admin} />;
   }
 
   return (
-    <Table className="min-w-[1180px]">
+    <Table className="min-w-[1290px]">
       <TableHeader>
         <TableRow>
           <TableHead>账号</TableHead>
           <TableHead>显示名</TableHead>
+          <TableHead>飞书通知</TableHead>
           <TableHead>角色</TableHead>
           <TableHead>办公室</TableHead>
           <TableHead>测评师</TableHead>
@@ -147,6 +149,20 @@ export default function UserTable(props: Props) {
             <TableRow key={user.id}>
               <TableCell className="whitespace-nowrap font-semibold">{user.username}</TableCell>
               <TableCell className="whitespace-nowrap">{user.display_name || "—"}</TableCell>
+              <TableCell>
+                {user.feishu_open_id ? (
+                  <div className="mb-1 max-w-40 break-all text-xs text-mute">{user.feishu_email || "已绑定"}</div>
+                ) : null}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  aria-label={`${user.feishu_open_id ? "修改" : "绑定"}飞书：${user.username}`}
+                  onClick={() => onEditFeishu(user)}
+                >
+                  {user.feishu_open_id ? "修改飞书" : "绑定飞书"}
+                </Button>
+              </TableCell>
               <TableCell>
                 <select
                   className={ROW_CONTROL_CLASS}

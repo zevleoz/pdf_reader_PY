@@ -2,14 +2,17 @@
 from __future__ import annotations
 
 import os
+import re
+import secrets
 from functools import wraps
-from hmac import compare_digest
+from hmac import compare_digest, digest
 
-from flask import (Blueprint, jsonify, redirect, render_template, request,
+from flask import (Blueprint, current_app, jsonify, redirect, render_template, request,
                    session)
 
 import db as _db
 import app_utils
+import feishu_notify
 
 bp = Blueprint("auth", __name__)
 
@@ -155,7 +158,71 @@ def api_account_profile():
         "display_name": user.get("display_name") or user["username"],
         "role": user["role"],
         "role_label": app_utils.ROLE_LABELS.get(user["role"], user["role"]),
+        "feishu_bound": bool(user.get("feishu_open_id")),
     })
+
+
+def _feishu_code_digest(user_id: int, challenge_id: str, code: str) -> str:
+    key = current_app.secret_key
+    if isinstance(key, str):
+        key = key.encode("utf-8")
+    message = f"feishu-binding:{user_id}:{challenge_id}:{code}".encode("ascii")
+    return digest(key, message, "sha256").hex()
+
+
+@bp.route("/api/account/feishu/code", methods=["POST"])
+@app_utils.role_required("admin", "advisor")
+@_csrf_required
+def api_account_feishu_code():
+    data = request.get_json(silent=True)
+    mobile = data.get("mobile") if isinstance(data, dict) and set(data) == {"mobile"} else None
+    if not isinstance(mobile, str) or len(mobile) > 32:
+        return jsonify({"ok": False, "error": "请输入绑定飞书的手机号"}), 400
+    mobile = re.sub(r"[\s-]", "", mobile)
+    if re.fullmatch(r"\+861[0-9]{10}", mobile):
+        mobile = mobile[3:]
+    if not re.fullmatch(r"(?:1[0-9]{10}|\+[1-9][0-9]{7,14})", mobile):
+        return jsonify({"ok": False, "error": "请输入有效的手机号，境外号码请加区号"}), 400
+    if not feishu_notify.is_configured():
+        return jsonify({"ok": False, "error": "飞书通知暂未开通，请联系管理员"}), 503
+
+    user_id = session["user_id"]
+    challenge_id = secrets.token_hex(16)
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    if not _db.reserve_feishu_binding(user_id, challenge_id, _feishu_code_digest(user_id, challenge_id, code)):
+        return jsonify({"ok": False, "error": "请等 60 秒后再获取验证码"}), 429
+
+    try:
+        open_id = feishu_notify.resolve_open_id_by_mobile(mobile)
+        if open_id:
+            feishu_notify.send_text(
+                open_id,
+                f"预约网站的飞书绑定验证码为 {code}，10 分钟内有效。"
+                "请只在预约网站输入验证码。如果这不是你发起的请求，请忽略。",
+            )
+            _db.mark_feishu_binding_sent(user_id, challenge_id, open_id)
+    except (feishu_notify.FeishuError, TimeoutError):
+        current_app.logger.warning("Failed to deliver a Feishu binding code")
+
+    # Keep directory lookup results out of the browser response.
+    return jsonify({"ok": True, "challenge_id": challenge_id})
+
+
+@bp.route("/api/account/feishu/verify", methods=["POST"])
+@app_utils.role_required("admin", "advisor")
+@_csrf_required
+def api_account_feishu_verify():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or set(data) != {"challenge_id", "code"}:
+        return jsonify({"ok": False, "error": "请先获取验证码，再输入 6 位数字"}), 400
+    challenge_id, code = data["challenge_id"], data["code"]
+    if (not isinstance(challenge_id, str) or not re.fullmatch(r"[0-9a-f]{32}", challenge_id)
+            or not isinstance(code, str) or not re.fullmatch(r"[0-9]{6}", code)):
+        return jsonify({"ok": False, "error": "请先获取验证码，再输入 6 位数字"}), 400
+    user_id = session["user_id"]
+    if not _db.confirm_feishu_binding(user_id, challenge_id, _feishu_code_digest(user_id, challenge_id, code)):
+        return jsonify({"ok": False, "error": "验证码无效、已过期或尝试次数已用完，请核对或重新获取"}), 400
+    return jsonify({"ok": True})
 
 
 @bp.route("/api/account/password", methods=["POST"])
