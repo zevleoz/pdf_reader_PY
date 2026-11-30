@@ -1,13 +1,10 @@
 import * as React from "react";
-import { Search } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { errorText, postJSON } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
-import { md, wdOf, type Loc, type Picked, type Slot, type StudentHit } from "./model";
-
-import { searchBookingStudents, useStaffBooking, type StaffBookingInput } from "./staffBookingApi";
+import { md, wdOf, type Loc, type Slot } from "./model";
 
 const RULE = "余位以校区日历为准。";
 
@@ -19,87 +16,19 @@ function Mark({ name }: { name: string }) {
   );
 }
 
-/** 右侧：选了时段后的表单（原型 sideHTML 的 S.slot 分支）。 */
-export function SlotPanel({
-  slot,
-  cap,
-  loc,
-  canBook,
-  picked,
-  setPicked,
-  onBooked,
-  onRefresh,
-  onClose,
-  requesterDefault,
-}: {
+/** Keep the calendar's slot details and open the shared booking form. */
+export function SlotPanel({ slot, cap, loc, bookingHref, onClose }: {
   slot: Slot;
   cap: number;
   loc: Loc;
-  canBook: boolean;
-  picked: Picked | null;
-  setPicked: (p: Picked | null) => void;
-  onBooked: (id: number, label: string) => void;
-  onRefresh?: () => void;
+  bookingHref: string | null;
   onClose: () => void;
-  requesterDefault: string;
 }) {
-  const [q, setQ] = React.useState("");
-  const [hits, setHits] = React.useState<StudentHit[]>([]);
-  const [busy, setBusy] = React.useState(false);
-  const [err, setErr] = React.useState("");
-  const [source, setSource] = React.useState("internal");
-  const submitBooking = useStaffBooking();
   const limit = slot.capacity ?? cap;
   const left = limit - slot.count;
   const hidden = Math.max(0, slot.count - slot.bookings.length);
   const availableNames = (slot.assessors || []).map((a) => a.display_name);
   const assignedNames = slot.bookings.map((b) => b.assessor_name).filter(Boolean) as string[];
-
-  React.useEffect(() => {
-    setQ("");
-    setErr("");
-  }, [slot.date, slot.time]);
-
-  React.useEffect(() => {
-    const kw = q.trim();
-    if (!kw || picked) {
-      setHits([]);
-      return;
-    }
-    let live = true;
-    const t = window.setTimeout(() => {
-      searchBookingStudents(kw)
-        .then((r) => live && setHits(r.students || []))
-        .catch(() => live && setHits([]));
-    }, 180);
-    return () => {
-      live = false;
-      window.clearTimeout(t);
-    };
-  }, [q, picked]);
-
-  async function confirm() {
-    if (!picked || busy) return;
-    setBusy(true);
-    setErr("");
-    try {
-      const body: StaffBookingInput = {
-        location_id: loc.id,
-        appointment_time: slot.date + "T" + slot.time + ":00",
-        source,
-        requester_name: requesterDefault,
-      };
-      if ("isNew" in picked) body.new_name = picked.name;
-      else body.student_code = picked.code;
-      const r = await submitBooking(body);
-      onBooked(r.booking_id, picked.name + " · " + md(slot.date) + " " + slot.time);
-    } catch (e) {
-      setErr(errorText(e, "预约失败"));
-      onRefresh?.();
-    } finally {
-      setBusy(false);
-    }
-  }
 
   const seats: React.ReactNode[] = slot.bookings.map((b) => (
     <span key={b.id} className="flex items-center gap-2 bg-sunk px-2.5 py-1.5 text-[13.5px] font-semibold">
@@ -139,83 +68,13 @@ export function SlotPanel({
       <div className="mb-3 flex flex-col gap-1.5">{seats}</div>
       {left <= 0 ? (
         <div className="bg-tint px-3 py-2 text-[13.5px]">这个时段已满。试试其他时段。</div>
-      ) : !canBook ? null : (
-        <>
-          <label className="flex items-center gap-2 border border-line px-2.5 focus-within:border-rule">
-            <Search className="size-4 text-mute" />
-            <input
-              className="h-10 min-w-0 flex-1 bg-transparent text-[14px] outline-none"
-              placeholder="找学生：姓名、编号、学校"
-              autoComplete="off"
-              value={picked ? picked.name : q}
-              onChange={(e) => {
-                if (picked) setPicked(null);
-                setQ(e.target.value);
-              }}
-            />
-          </label>
-          {!picked && q.trim() ? (
-            <div className="mt-1 flex flex-col border border-line">
-              {hits.slice(0, 6).map((s) => (
-                <button
-                  key={s.student_code + s.name}
-                  type="button"
-                  className="flex items-center gap-2 px-2.5 py-2 text-left hover:bg-sunk"
-                  onClick={() => setPicked({ code: s.student_code, name: s.name })}
-                >
-                  <Mark name={s.name} />
-                  <b className="text-[14px]">{s.name}</b>
-                  <small className="text-mute">
-                    {s.student_code}
-                    {s.advisor_name ? " · " + s.advisor_name : ""}
-                  </small>
-                </button>
-              ))}
-              {hits.length === 0 ? (
-                <button
-                  type="button"
-                  className="flex flex-col px-2.5 py-2 text-left hover:bg-sunk"
-                  onClick={() => setPicked({ code: "", name: q.trim(), isNew: true })}
-                >
-                  <b className="text-[14px]">“{q.trim()}”</b>
-                  <small className="text-mute">按这个名字预约</small>
-                </button>
-              ) : null}
-            </div>
-          ) : null}
-          <div className="mt-2 grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2 text-[13px]">
-            <span className="text-mute">来源</span>
-            <select
-              aria-label="预约来源"
-              className="h-9 w-full border border-line bg-background px-2 text-[13.5px]"
-              value={source}
-              onChange={(e) => setSource(e.target.value)}
-            >
-              <option value="internal">内部代约</option>
-              <option value="walk_in">到店</option>
-              <option value="referral">转介绍</option>
-              <option value="other">其他</option>
-            </select>
-            <span className="text-mute">经办</span>
-            <span className="truncate text-ink-2">{requesterDefault || "当前账号"}</span>
-          </div>
-          {err ? <p className="mt-2 text-[13px] text-attention">{err}</p> : null}
-          <p className="mt-2 text-[12px] text-mute">内部代约可选当天剩余时段；家长自助预约最早可选明天。</p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Button size="sm" className="flex-1 whitespace-normal shadow-none" disabled={!picked || busy} onClick={confirm}>
-              {busy ? "正在预约…" : "预约 " + loc.name + " · " + md(slot.date) + " " + slot.time}
-            </Button>
-            <Button variant="outline" size="sm" className="border-rule shadow-none" onClick={onClose}>
-              取消
-            </Button>
-          </div>
-        </>
-      )}
-      {left <= 0 || !canBook ? (
-        <Button variant="outline" className="mt-3 border-rule shadow-none" onClick={onClose}>
-          关闭
-        </Button>
       ) : null}
+      <div className="mt-3 flex flex-wrap gap-2">
+        {bookingHref && <Button size="sm" className="shadow-none" asChild>
+          <a href={bookingHref}>预约这个时段</a>
+        </Button>}
+        <Button variant="outline" size="sm" className="border-rule shadow-none" onClick={onClose}>关闭</Button>
+      </div>
     </div>
   );
 }

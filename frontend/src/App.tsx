@@ -10,7 +10,6 @@ import StudentProfile from "@/pages/StudentProfile";
 import Workbench from "@/pages/Workbench";
 import Booking from "@/pages/Booking";
 import Handoff from "@/pages/Handoff";
-import StaffBooking from "@/pages/booking/StaffBooking";
 import QuestionnaireBank from "@/pages/QuestionnaireBank";
 import Users from "@/pages/Users";
 import Settings from "@/pages/Settings";
@@ -41,9 +40,6 @@ function FlowRedirect() {
 }
 
 export default function App() {
-  if (window.location.pathname === "/booking") {
-    return <BootProvider><StaffBooking /></BootProvider>;
-  }
   return (
     <TooltipProvider>
       <BrowserRouter basename="/app" future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>

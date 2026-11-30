@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>我的预约 · 凭远家庭研究院</title>
+  <link rel="stylesheet" href="/static/client.css" />
+  <link rel="stylesheet" href="/static/booking.css" />
+</head>
+<body>
+  <header class="py-top">
+    <div class="py-top-in">
+      <img src="/branding/logo_inline.png" alt="凭远教育" />
+      <nav class="nav-end" aria-label="预约中心"><a href="/booking?staff=1">新建预约</a></nav>
+    </div>
+  </header>
+  <main class="bk-mine">
+    <header class="bk-mine-title">
+      <h1>我的预约</h1>
+      <p>预约时间为北京时间。</p>
+    </header>
+    <p class="bk-error" id="change-error" role="alert" hidden></p>
+    {% if bookings %}
+      {% set statuses = {"pending": "待到访", "confirmed": "已确认", "completed": "已完成", "cancelled": "已取消"} %}
+      {% for booking in bookings %}
+        <article class="bk-mine-row">
+          <div><strong>{{ booking.student_name }}</strong><small>{{ statuses.get(booking.status, booking.status) }}</small></div>
+          <div>
+            <time datetime="{{ booking.appointment_time.isoformat() }}+08:00">{{ booking.appointment_time.strftime("%m月%d日 %H:%M") }}</time>
+            <small>{{ booking.appointment_time.year }}年 · {{ booking.location_name or "未指定办公室" }}</small>
+          </div>
+          {% if booking.can_manage %}
+            <div class="bk-mine-actions">
+              <a class="btn-soft" href="/booking?edit={{ booking.id }}">修改预约</a>
+              <button type="button" class="bk-mine-cancel" data-cancel="{{ booking.id }}"
+                      data-summary="{{ booking.student_name }} · {{ booking.appointment_time.strftime('%m月%d日 %H:%M') }}">取消预约</button>
+            </div>
+          {% endif %}
+        </article>
+      {% endfor %}
+    {% else %}
+      <p>你还没有创建过预约。</p>
+    {% endif %}
+  </main>
+  <script>
+    const changeError = document.getElementById('change-error');
+    document.querySelectorAll('[data-cancel]').forEach(function (button) {
+      button.addEventListener('click', async function () {
+        if (!window.confirm(button.dataset.summary + '\n\n确认取消这次预约？请另行通知家长。')) return;
+        button.disabled = true;
+        changeError.hidden = true;
+        try {
+          const response = await fetch('/api/bookings/staff/' + button.dataset.cancel, {
+            method: 'POST',
+            headers: { 'X-CSRF-Token': {{ booking_csrf|tojson }} }
+          });
+          if (response.ok) {
+            window.location.reload();
+            return;
+          }
+          const result = await response.json();
+          changeError.textContent = result.error || '取消失败，请重试。';
+        } catch {
+          changeError.textContent = '网络错误，请重试。';
+        }
+        changeError.hidden = false;
+        button.disabled = false;
+      });
+    });
+  </script>
+</body>
+</html>

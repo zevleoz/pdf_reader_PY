@@ -26,7 +26,6 @@ import {
   updatedText,
   wdOf,
   type Loc,
-  type Picked,
   type Slot,
   type StudentHit,
   type Week,
@@ -34,7 +33,7 @@ import {
 
 type CancelledBooking = { id: number; student_name: string; appointment_time: string };
 
-type Toast = { id: number; text: string; kind: "ok" | "error"; undo?: () => void };
+type Toast = { id: number; text: string; kind: "ok" | "error" };
 function firstDayIdx(weekStart: string): number {
   const i = Math.round((parseDay(todayKey()).getTime() - parseDay(weekStart).getTime()) / 86400000);
   return i >= 0 && i <= 6 ? i : 0;
@@ -94,7 +93,6 @@ export default function Booking() {
   const [cancelledRefresh, setCancelledRefresh] = React.useState(0);
   const [failed, setFailed] = React.useState(false);
   const [sel, setSel] = React.useState<Cell | null>(null);
-  const [picked, setPicked] = React.useState<Picked | null>(null);
   const [presetName, setPresetName] = React.useState("");
   const [send, setSend] = React.useState(false);
   const [edit, setEdit] = React.useState(false);
@@ -109,10 +107,10 @@ export default function Booking() {
   const savingAvailability = React.useRef(false);
   const reqId = React.useRef(0);
 
-  const notify = React.useCallback((text: string, kind: "ok" | "error" = "ok", undo?: () => void) => {
+  const notify = React.useCallback((text: string, kind: "ok" | "error" = "ok") => {
     const id = ++toastId.current;
-    setToasts((t) => [...t, { id, text, kind, undo }]);
-    window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), undo ? 6000 : 3500);
+    setToasts((t) => [...t, { id, text, kind }]);
+    window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3500);
   }, []);
 
   // 办公室
@@ -181,7 +179,6 @@ export default function Booking() {
         const hit = (r.students || []).find((s) => s.student_code === presetCode);
         if (live && hit) {
           setPresetName(hit.name);
-          setPicked({ code: hit.student_code, name: hit.name });
         }
       })
       .catch(() => undefined);
@@ -192,7 +189,6 @@ export default function Booking() {
 
   function clearPreset() {
     setPresetName("");
-    setPicked(null);
     const next = new URLSearchParams(params);
     next.delete("student");
     setParams(next, { replace: true });
@@ -209,7 +205,7 @@ export default function Booking() {
   const selSlot = sel ? slotMap.get(slotKey(sel.date, sel.time)) || null : null;
   const today = todayKey();
   const upcoming = ahead?.locId === locId && ahead.start === today ? ahead.slots : null;
-  const chips = nextOpen(upcoming ?? [], cap, 3);
+  const chips = nextOpen((upcoming ?? []).filter((slot) => slot.date > today), cap, 3);
   const openUpcoming = upcoming?.filter((s) => !s.past && !s.closed) ?? [];
   const emptyMessage = failed ? "无法读取最近时段"
     : !upcoming ? "正在读取时段…"
@@ -352,24 +348,6 @@ export default function Booking() {
     void sendBulk([{ date: s.date, time: s.time, open }]);
   }
 
-  function onBooked(id: number, label: string) {
-    setSel(null);
-    setPicked(null);
-    setHandoffId(id);
-    if (presetCode) clearPreset();
-    notify("已预约 " + label, "ok", async () => {
-      try {
-        await postJSON("/api/booking/" + id + "/cancel");
-        setHandoffId(null);
-        notify("已撤销");
-      } catch (e) {
-        notify(errorText(e, "撤销失败"), "error");
-      }
-      void load();
-    });
-    void load();
-  }
-
   const multi = (locs?.length || 0) > 1;
   const sub = loc ? [loc.name, updatedText(week?.location.updated_at)].filter(Boolean).join(" · ") : "";
   const range = md(days[0]) + " – " + md(days[6]);
@@ -444,7 +422,7 @@ export default function Booking() {
           发送预约页
         </Button>
       </div>
-      <p className="text-[12px] text-mute">内部代约可选当天剩余时段；发送家长预约页最早可选明天。</p>
+      <p className="text-[12px] text-mute">所有预约最早可选明天。</p>
     </div>
   );
 
@@ -726,16 +704,13 @@ export default function Booking() {
               slot={selSlot}
               cap={cap}
               loc={loc}
-              canBook={canBook}
-              picked={picked}
-              setPicked={setPicked}
-              onBooked={onBooked}
-              onRefresh={() => void load()}
-              requesterDefault={boot.user.display_name}
-              onClose={() => {
-                setSel(null);
-                if (!presetCode) setPicked(null);
-              }}
+              bookingHref={canBook && selSlot.date > today && bookable(selSlot, cap)
+                ? "/booking?" + new URLSearchParams({
+                  ...Object.fromEntries(createParams), loc: String(loc.id),
+                  date: selSlot.date, time: selSlot.time,
+                })
+                : null}
+              onClose={() => setSel(null)}
             />
           ) : week && loc ? (
             <WeekPanel
@@ -769,18 +744,7 @@ export default function Booking() {
             )}
           >
             <span className="flex-1">{t.text}</span>
-            {t.undo ? (
-              <button
-                type="button"
-                className="font-semibold text-hl underline-offset-2 hover:underline"
-                onClick={() => {
-                  t.undo?.();
-                  setToasts((x) => x.filter((y) => y.id !== t.id));
-                }}
-              >
-                撤销
-              </button>
-            ) : null}
+
           </div>
         ))}
       </div>

@@ -517,6 +517,9 @@ def register_front_desk_guard(app) -> None:
         if path == "/app" or path.startswith("/app/"):
             return None  # SPA 外壳可打开，数据接口仍受下面白名单限制
         parts = [p for p in path.split("/") if p]
+        if (len(parts) == 4 and parts[:3] == ["api", "bookings", "staff"]
+                and parts[3].isdigit() and request.method in ("PATCH", "POST")):
+            return None
         if len(parts) >= 4 and parts[0] == "api" and parts[1] == "booking" \
                 and parts[2].isdigit() and parts[3] == "handoff":
             return None

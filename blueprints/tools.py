@@ -15,7 +15,6 @@ from sqlalchemy.exc import IntegrityError
 
 import db as _db
 from blueprints.auth import _csrf_required
-from blueprints.app_shell import render_app_page
 import extract
 import evaluation_rules as _eval_rules
 from minutes_schema import validate_minutes, minutes_to_markdown
@@ -23,7 +22,7 @@ from minutes_docx import build_minutes_docx
 from app_utils import (BASE_DIR, DATA_DIR, admin_required, role_required,
                        student_scoped, minutes_scoped, _student_forbidden,
                        _report_forbidden, _minutes_forbidden, can_see_full,
-                       _advisor_scope, current_user, is_authenticated)
+                       _advisor_scope, current_user, get_csrf_token, is_authenticated)
 from ai_client import (_assemble_e4_protocol, _build_phase1_md_text,
                        _build_qualification_view, _build_y4_interpret_context,
                        _build_y4_payload, _dashscope_chat,
@@ -676,16 +675,54 @@ def api_minutes_delete(minutes_id):
 @bp.route("/booking")
 def booking_page():
     family = "invite" in request.args or request.args.get("family") == "1"
-    staff_requested = request.args.get("staff") == "1"
-    if not family:
-        signed_in = is_authenticated()
-        if signed_in and current_user()["role"] in ("admin", "advisor", "front"):
-            return render_app_page(booking=True)
-        if staff_requested:
-            if signed_in:
-                abort(403)
-            return redirect(url_for("auth.login_page", next=request.full_path))
-    response = make_response(render_template("booking.html", show_staff_signin=not family))
+    staff_requested = any(key in request.args for key in ("mine", "edit")) or request.args.get("staff") == "1"
+    user = current_user() if not family and is_authenticated() else {}
+    staff = user.get("role") in ("admin", "advisor", "front")
+    if not family and staff_requested and not staff:
+        if user:
+            abort(403)
+        return redirect(url_for("auth.login_page", next=request.full_path))
+
+    mine = staff and request.args.get("mine") == "1"
+    edit = None
+    linked = None
+    back = None
+    offices = _owned_offices(user) if staff else None
+    now = _booking_now() if staff else None
+    if staff and request.args.get("edit") is not None:
+        booking_id = request.args.get("edit", type=int)
+        if booking_id is None:
+            abort(404)
+        rows = _db.staff_bookings(user["user_id"], booking_id=booking_id)
+        if not rows:
+            abort(404)
+        edit = rows[0]
+        if not _may_manage_own_booking(edit, now, offices):
+            abort(403)
+        back = "/booking?mine=1"
+    elif staff:
+        code = request.args.get("student", "").strip()
+        if code and user["role"] != "front":
+            student = _db.get_student_by_code(code)
+            scope = None if user["role"] == "admin" else _advisor_scope()
+            if not student or (scope is not None and student.get("advisor_name") != scope):
+                abort(404)
+            linked = {"code": code, "name": student["name"], "school": student.get("school") or ""}
+            if request.args.get("from") == "student":
+                back = url_for("app_shell.app_page", rest="students/" + code)
+        if user["role"] == "front":
+            back = "/app/handoff"
+        elif request.args.get("from") == "calendar":
+            back = "/app/booking"
+
+    bookings = _db.staff_bookings(user["user_id"]) if mine else []
+    for record in bookings:
+        record["can_manage"] = _may_manage_own_booking(record, now, offices)
+    template = "my_bookings.html" if mine else "booking.html"
+    response = make_response(render_template(template, staff=staff, edit=edit, linked=linked,
+                                              back=back, bookings=bookings,
+                                              booking_csrf=get_csrf_token() if staff else "",
+                                              show_staff_signin=not family and not staff))
     response.headers["Cache-Control"] = "private, no-store"
     return response
 
@@ -763,31 +800,30 @@ def api_staff_booking_options():
     except ValueError:
         return _err("日期格式错误")
     loc_id, bad = _staff_create_location(user, request.args.get("loc"))
-    bad = bad or _date_window_error(day, allow_today=True)
+    bad = bad or _date_window_error(day)
     if bad:
         return bad
-    now = _booking_now()
-    slots = _availability_slots(day, loc_id)
-    for slot in slots:
-        slot["past"] = datetime.fromisoformat(f"{day}T{slot['time_slot']}") <= now
-        if slot["past"]:
-            slot["is_available"] = False
-    return jsonify(ok=True, slots=slots)
+    return jsonify(ok=True, slots=_availability_slots(day, loc_id))
 
 
 def _booking_now():
     return datetime.now(ZoneInfo("Asia/Shanghai")).replace(tzinfo=None)
 
 
-def _date_window_error(d: date, *, allow_today: bool):
+def _date_window_error(d: date):
     today = _booking_now().date()
-    first = today if allow_today else today + timedelta(days=1)
-    last = today + timedelta(days=BOOKING_MAX_DAYS_AHEAD)
-    if d < first or d > last:
-        if allow_today:
-            return _err("只能预约今天起 30 天内的时间")
+    if not today < d <= today + timedelta(days=BOOKING_MAX_DAYS_AHEAD):
         return _err("需提前一天预约，且只能预约未来 30 天内的时间")
-    return None
+
+
+def _owned_offices(user):
+    return _db.list_user_office_ids(user["user_id"]) if user["role"] == "front" else None
+
+
+def _may_manage_own_booking(booking, now, offices):
+    return (booking["status"] in ("pending", "confirmed")
+            and booking["appointment_time"] > now
+            and (offices is None or booking["location_id"] in offices))
 
 
 def _slot_error(location_id: int, appt, *, public=False):
@@ -996,7 +1032,7 @@ def api_booking():
         requester_name = ""
         created_by = None
         advisor_name = (data.get("advisor_name") or "").strip()
-    bad = _date_window_error(appt_time.date(), allow_today=False) or _slot_error(loc_id, appt_time, public=True)
+    bad = _date_window_error(appt_time.date()) or _slot_error(loc_id, appt_time, public=True)
     if bad:
         return bad
     sp = data.get("single_parent", "false")
@@ -1161,7 +1197,7 @@ def api_bookings_week():
 @role_required("admin", "advisor", "front")
 @_csrf_required
 def api_booking_staff():
-    """员工代约：student_code 关联已有学生，或 new_name 新建学生。可约今天。"""
+    """员工代约：student_code 关联已有学生，或 new_name 新建学生。"""
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return _err("预约参数错误")
@@ -1227,24 +1263,29 @@ def api_booking_staff():
     previous = replay()
     if previous is not None:
         return previous
-    if appt_time <= _booking_now():
-        return replay() or _err("该时段已过，请选择其他时间", 409)
-    bad = _date_window_error(appt_time.date(), allow_today=True) or _slot_error(loc_id, appt_time)
+    bad = _date_window_error(appt_time.date()) or _slot_error(loc_id, appt_time)
     if bad:
         return replay() or bad
     requester = (str(data.get("requester_name") or "").strip() if not front else "")
+    school = data.get("school")
+    notes = data.get("notes", "")
+    if ((school is not None and (not isinstance(school, str) or len(school) > 200))
+            or not isinstance(notes, str) or len(notes) > 2000):
+        return _err("学校或备注格式错误")
     shared = dict(appointment_time=appt_time, location_id=loc_id, capacity=SLOT_CAPACITY,
                   source=source, requester_name=requester or user.get("display_name") or "",
-                  created_by=created_by, staff_request_id=request_id)
+                  created_by=created_by, staff_request_id=request_id, notes=notes.strip())
     try:
         if student:
             booking_id = _db.add_booking(
                 student_name=student["name"], advisor_name=student.get("advisor_name") or "",
-                school=student.get("school") or "", single_parent=student.get("single_parent") or "false",
+                school=school.strip() if school is not None else student.get("school") or "",
+                single_parent=student.get("single_parent") or "false",
                 student_id=student["id"], **shared)
         else:
             _, booking_id = _db.create_booking_with_student(
-                student_name=new_name, advisor_name=scope or "", match_existing=False, **shared)
+                student_name=new_name, advisor_name=scope or "", school=(school or "").strip(),
+                match_existing=False, **shared)
     except _db.BookingChangeError as exc:
         return _err(str(exc), exc.status)
     except (_db.SlotUnavailable, IntegrityError) as exc:
@@ -1255,6 +1296,48 @@ def api_booking_staff():
             return _slot_race_error(exc)
         raise
     return receipt(booking_id)
+
+
+@bp.route("/api/bookings/staff/<int:booking_id>", methods=["PATCH", "POST"])
+@role_required("admin", "advisor", "front")
+@_csrf_required
+def api_manage_own_booking(booking_id):
+    user = current_user()
+    fields = {}
+    if request.method == "PATCH":
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return _err("预约参数错误")
+        if not data.get("location_id"):
+            return _err("请选择办公室")
+        location_id, bad = _staff_create_location(user, data["location_id"])
+        if bad:
+            return bad
+        appointment, bad = _parse_appt(data)
+        if bad:
+            return bad
+        bad = _date_window_error(appointment.date())
+        if bad:
+            return bad
+        if appointment.strftime("%H:%M") not in _db.TIME_SLOTS or appointment.second or appointment.microsecond:
+            return _err("时间不在可预约时段内")
+        notes = data.get("notes")
+        original = data.get("original")
+        if not isinstance(notes, str) or len(notes) > 2000 or not isinstance(original, list) or len(original) != 3:
+            return _err("预约参数错误")
+        fields = dict(location_id=location_id, appointment=appointment, original=tuple(original),
+                      notes=notes.strip(), capacity=SLOT_CAPACITY)
+    try:
+        changed = _db.manage_own_booking(booking_id, user["user_id"], _booking_now(),
+                                         office_ids=_owned_offices(user), **fields)
+    except _db.BookingChangeError as exc:
+        return _err(str(exc), exc.status)
+    except _db.SlotUnavailable as exc:
+        return _slot_race_error(exc, public=True)
+    if changed:
+        current_app.logger.warning("booking %s id=%s operator=%s",
+                                   "rescheduled" if fields else "cancelled", booking_id, user["user_id"])
+    return jsonify(ok=True, booking_id=booking_id)
 
 
 @bp.route("/api/handoff/bookings")

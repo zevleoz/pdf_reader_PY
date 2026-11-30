@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>家长预约 · 凭远家庭研究院</title>
+  <title>{{ "修改预约" if edit else "预约 Y4 测评" }} · 凭远家庭研究院</title>
   <link rel="icon" href="/branding/logo_color.png" type="image/png" />
   <link rel="stylesheet" href="/static/client.css" />
   <link rel="stylesheet" href="/static/booking.css" />
@@ -13,9 +13,14 @@
   <header class="py-top family-booking-top">
     <div class="py-top-in">
       <img src="/branding/logo_inline.png" alt="凭远教育" />
-      <nav class="nav-end" aria-label="家庭门户">
-        <span aria-current="page">家长预约中心</span><a href="/student/login">学生问卷</a>
-        {% if show_staff_signin %}<a href="/login?next=/booking">员工登录</a>{% endif %}
+      <nav class="nav-end" aria-label="预约中心">
+        {% if staff %}
+          {% if back %}<a href="{{ back }}">{{ "返回我的预约" if edit else "返回工作区" }}</a>{% endif %}
+          <a href="/booking?mine=1">我的预约</a>
+        {% else %}
+          <span aria-current="page">家长预约中心</span><a href="/student/login">学生问卷</a>
+          {% if show_staff_signin %}<a href="/login?next=/booking">员工登录</a>{% endif %}
+        {% endif %}
       </nav>
     </div>
   </header>
@@ -24,79 +29,84 @@
     <section id="formView">
       <header class="bk-hero a-rise">
         <span class="kicker" lang="en">Y4 &nbsp;/&nbsp; ASSESSMENT</span>
-        <h1>预约 Y4 测评</h1>
-        <p>前一晚让孩子睡个好觉。当天不用带什么，轻轻松松来就好。</p>
+        <h1>{{ "修改预约" if edit else "预约 Y4 测评" }}</h1>
+        <p>请至少提前一天预约。预约时间为北京时间。</p>
       </header>
 
-      <aside class="ticket" aria-label="预约摘要">
-        <div class="ticket-head">本次预约 <span>Y4</span></div>
-        <div class="ticket-date"><b id="ticketDay">—</b><span id="ticketMonth">选择日期</span></div>
-        <dl><dt>到访校区</dt><dd id="ticketLoc">—</dd><dt>预约时间</dt><dd id="ticketTime">待选择</dd></dl>
-      </aside>
+      <form id="f" class="bk-sheet bk-shared-form" novalidate>
+        <div class="bk-shared-schedule">
+          <div class="bk-campus-section">
+            <div class="bk-sec-label"><span id="campusLabel">选择办公室</span></div>
+            <div class="bk-campus-bar" id="campusBar" role="group" aria-label="预约办公室"></div>
+          </div>
+          <p class="bk-hint" id="inviteHint" hidden>该预约链接已指定办公室；如需更换，请联系顾问。</p>
 
-      <form id="f" class="bk-sheet" novalidate>
-        <div class="bk-campus-section">
-          <div class="bk-sec-label"><span id="campusLabel">选择校区</span></div>
-          <div class="bk-campus-bar" id="campusBar" role="group" aria-label="预约校区"></div>
+          <section class="bk-cal" aria-labelledby="dHeading">
+            <h2 class="details-title booking-dates-title" id="dHeading">选择日期</h2>
+            <div class="bk-strip" id="weekBox" role="group" aria-label="本周可选日期"></div>
+            <details class="bk-more" id="monthDetails">
+              <summary>完整日历</summary>
+              <div class="bk-month-nav">
+                <button type="button" id="prevMonth" data-month="-1" aria-label="上个月">‹</button>
+                <b id="monthLabel" aria-live="polite"></b>
+                <button type="button" id="nextMonth" data-month="1" aria-label="下个月">›</button>
+              </div>
+              <div class="bk-month-grid" id="monthBox" role="group" aria-label="本月可选日期"></div>
+            </details>
+          </section>
+
+          <section class="bk-time" aria-labelledby="tHeading">
+            <div class="bk-sec-label" id="tHeading"><span>选择时段</span><small>每场 2 小时 · 北京时间</small></div>
+            <p class="bk-daylabel" id="dayLabel"></p>
+            <div id="timeBox" role="group" aria-label="可选时段" aria-busy="false"></div>
+          </section>
+
+          <p class="bk-error" id="err" role="alert" hidden></p>
+
         </div>
-        <p class="bk-hint" id="inviteHint" hidden>该预约链接已指定办公室；如需更换，请联系顾问。</p>
+        <div class="bk-shared-entry">
+          <h2 class="details-title">学生信息</h2>
+          <div class="bk-two">
+            <label class="bk-field" for="fName"><span>学生姓名 *</span>
+              <input class="inp" type="text" id="fName" name="student" autocomplete="off" maxlength="100"
+                     placeholder="请输入学生姓名" value="{{ edit.student_name if edit else linked.name if linked else '' }}"
+                     {% if edit or linked %}readonly{% endif %} required />
+            </label>
 
-        <section class="bk-cal" aria-labelledby="dHeading">
-          <h2 class="details-title booking-dates-title" id="dHeading">选择日期</h2>
-          <div class="bk-strip" id="weekBox" role="group" aria-label="本周可选日期"></div>
-          <details class="bk-more" id="monthDetails">
-            <summary>完整日历</summary>
-            <div class="bk-month-nav">
-              <button type="button" id="prevMonth" data-month="-1" aria-label="上个月">‹</button>
-              <b id="monthLabel" aria-live="polite"></b>
-              <button type="button" id="nextMonth" data-month="1" aria-label="下个月">›</button>
-            </div>
-            <div class="bk-month-grid" id="monthBox" role="group" aria-label="本月可选日期"></div>
-          </details>
-        </section>
+            <label class="bk-field">学校（选填）
+              <input class="inp" type="text" id="fSchool" maxlength="200" placeholder="请输入学校名称"
+                     value="{{ edit.school if edit else linked.school if linked else '' }}" {% if edit %}readonly{% endif %} />
+            </label>
+          </div>
+          <label class="bk-field">备注（选填）
+            <textarea class="inp" id="fNotes" rows="2" maxlength="2000" placeholder="如有特殊要求请说明">{{ edit.notes if edit else '' }}</textarea>
+          </label>
+          <div class="bk-consent"{% if edit %} hidden{% endif %}>
+            <label for="fConsent"><input type="checkbox" id="fConsent" {% if edit %}checked{% else %}required{% endif %} /> 我已阅读并同意</label>
+            <details>
+              <summary>用户安全手册</summary>
+              <p>用户安全手册正文待补充。</p>
+            </details>
+          </div>
 
-        <section class="bk-time" aria-labelledby="tHeading">
-          <div class="bk-sec-label" id="tHeading"><span>选择时段</span><small>每场 2 小时 · 北京时间</small></div>
-          <p class="bk-daylabel" id="dayLabel"></p>
-          <div id="timeBox" role="group" aria-label="可选时段" aria-busy="false"></div>
-        </section>
-
-        <p class="bk-error" id="err" role="alert" hidden></p>
-
-        <h2 class="details-title">学生信息</h2>
-        <div class="bk-two">
-        <label class="bk-field" for="fName"><span>学生姓名 *</span>
-          <input class="inp" type="text" id="fName" name="student" autocomplete="off" maxlength="100"
-                 placeholder="请输入学生姓名" required />
-        </label>
-
-        <label class="bk-field">学校（选填）
-          <input class="inp" type="text" id="fSchool" maxlength="200" placeholder="请输入学校名称" />
-        </label>
-        </div>
-        <label class="bk-field">备注（选填）
-          <textarea class="inp" id="fNotes" rows="2" maxlength="2000" placeholder="如有特殊要求请说明"></textarea>
-        </label>
-        <div class="bk-consent">
-          <label for="fConsent"><input type="checkbox" id="fConsent" required /> 我已阅读并同意</label>
-          <details>
-            <summary>用户安全手册</summary>
-            <p>用户安全手册正文待补充。</p>
-          </details>
-        </div>
-
-        <div class="bk-submit">
-          <span class="bk-summary" id="fSummary" aria-live="polite">请选择预约时间</span>
-          <button type="submit" class="btn-cta" id="fGo">确认预约</button>
+          <aside class="ticket" aria-label="预约摘要">
+            <div class="ticket-head">本次预约 <span>Y4</span></div>
+            <div class="ticket-date"><b id="ticketDay">—</b><span id="ticketMonth">选择日期</span></div>
+            <dl><dt>到访办公室</dt><dd id="ticketLoc">—</dd><dt>预约时间</dt><dd id="ticketTime">待选择</dd></dl>
+          </aside>
+          <div class="bk-submit">
+            <span class="bk-summary" id="fSummary" aria-live="polite">请选择预约时间</span>
+            <button type="submit" class="btn-cta" id="fGo">{{ "保存修改" if edit else "确认预约" }}</button>
+          </div>
         </div>
       </form>
     </section>
 
     <section id="doneView" class="bk-receipt a-rise" role="status" hidden>
-      <h1 tabindex="-1">预约已确认</h1>
+      <h1 tabindex="-1">{{ "预约已更新" if edit else "预约已确认" }}</h1>
       <p class="bk-rec-sub"><span>到访时间</span><strong id="receiptWhen"></strong></p>
       <dl class="bk-rec-list">
-        <div><dt>校区</dt><dd id="doneLoc"></dd></div>
+        <div><dt>办公室</dt><dd id="doneLoc"></dd></div>
         <div><dt>学生</dt><dd id="doneName"></dd></div>
         <div><dt>学校</dt><dd id="doneSchool"></dd></div>
         <div id="doneNotesRow"><dt>备注</dt><dd id="doneNotes"></dd></div>
@@ -104,9 +114,10 @@
       <p class="bk-help">老师会另行交接学生的 Y4 账号，学生可在同一门户登录作答。</p>
       <div class="bk-receipt-actions">
         <button type="button" class="btn-soft" id="copyBtn">复制预约信息</button>
-        <button type="button" class="btn-cta" id="againBtn">再预约一位<span class="arr"></span></button>
+        <button type="button" class="btn-cta" id="againBtn"{% if edit %} hidden{% endif %}>再预约一位<span class="arr"></span></button>
+        {% if staff %}<a class="btn-soft" href="/booking?mine=1">我的预约</a>{% endif %}
       </div>
-      <a class="bk-login-link" href="/student/login">前往学生登录</a>
+      {% if not staff %}<a class="bk-login-link" href="/student/login">前往学生登录</a>{% endif %}
     </section>
   </main>
 
@@ -129,12 +140,22 @@
       var consentEl = document.getElementById('fConsent');
       var summaryEl = document.getElementById('fSummary');
       var goBtn = document.getElementById('fGo');
+      var initialGoText = goBtn.textContent;
+      var staff = {{ staff|default(false)|tojson }};
+      var csrf = {{ booking_csrf|default('')|tojson }};
+      var linkedCode = {{ (linked.code if linked else '')|tojson }};
+      var params = new URLSearchParams(location.search);
+      var edit = {% if edit %}{{ {
+        'id': edit.id, 'loc': edit.location_id, 'when': edit.appointment_time.isoformat(),
+        'notes': edit.notes
+      }|tojson }}{% else %}null{% endif %};
+      var submission = null;
       var prevBtn = document.getElementById('prevMonth');
       var nextBtn = document.getElementById('nextMonth');
 
       var S = { offices: [], locId: null, date: null, month: null, time: null, slots: null,
                 openDay: {}, error: '', busy: false, done: null,
-                invite: new URLSearchParams(location.search).get('invite') || '' };
+                invite: params.get('invite') || '' };
 
       function esc(v) { var d = document.createElement('div'); d.textContent = v == null ? '' : String(v); return d.innerHTML; }
       function pad(n) { return (n < 10 ? '0' : '') + n; }
@@ -143,7 +164,7 @@
       function human(k) { var d = parseKey(k); return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + WD[d.getDay()]; }
       function centerName(name) { return ['上海','北京','深圳'].includes(name) ? name + '中心' : name; }
       function officeName() { var o = S.offices.filter(function (x) { return x.id === S.locId; })[0]; return o ? centerName(o.name) : ''; }
-      function getJSON(url) { return fetch(url, { credentials: 'omit' }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok && j.ok, data: j }; }); }); }
+      function getJSON(url, signedIn) { return fetch(url, { credentials: signedIn ? 'same-origin' : 'omit' }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok && j.ok, data: j }; }); }); }
 
       var DAY_KEYS = [];
 
@@ -153,7 +174,11 @@
         return out;
       }
       function inWindow(k) { return DAY_KEYS.indexOf(k) !== -1; }
-      function selectable(k) { return inWindow(k) && S.openDay[k] !== false; }
+      function originalSlotIs(k, t) {
+        return edit && S.locId === edit.loc && k === edit.when.slice(0, 10)
+               && (!t || t === edit.when.slice(11, 16));
+      }
+      function selectable(k) { return inWindow(k) && (S.openDay[k] !== false || originalSlotIs(k)); }
 
       function setError(msg) { S.error = msg || ''; errBox.textContent = S.error; errBox.hidden = !S.error; }
       function clearError() { setError(''); }
@@ -178,7 +203,7 @@
 
       function ensureDate() {
         if (S.date && selectable(S.date)) { S.month = S.date.slice(0, 7); return; }
-        S.date = null;
+        S.date = null; S.time = null;
         for (var i = 0; i < DAY_KEYS.length; i++) {
           if (selectable(DAY_KEYS[i])) { S.date = DAY_KEYS[i]; break; }
         }
@@ -193,7 +218,15 @@
           if (S.locId + '|' + S.date !== token) { return; }
           timeBox.setAttribute('aria-busy', 'false');
           if (!r.ok) { S.slots = []; setError((r.data && r.data.error) || '加载失败，请重试'); }
-          else { S.slots = r.data.slots || []; }
+          else {
+            S.slots = (r.data.slots || []).map(function (slot) {
+              return originalSlotIs(k, slot.time_slot) ? Object.assign({}, slot, { is_available: true, is_open: true }) : slot;
+            });
+            if (S.time && !S.slots.some(function (slot) { return slot.time_slot === S.time && slot.is_available; })) {
+              S.time = null;
+              renderSummary();
+            }
+          }
           renderTimes();
         }).catch(function () {
           if (S.locId + '|' + S.date === token) {
@@ -243,7 +276,7 @@
       }
 
       function renderTimes() {
-        if (!S.date) { timeBox.innerHTML = '<p class="bk-none">请先选择日期。</p>'; return; }
+        if (!S.date) { timeBox.innerHTML = '<p class="bk-none">' + (S.locId ? '请先选择日期。' : '请先选择办公室。') + '</p>'; return; }
         if (S.slots === null) { timeBox.innerHTML = '<p class="bk-none">加载中…</p>'; return; }
         if (!S.slots.some(function (slot) { return slot.is_available; })) { timeBox.innerHTML = '<p class="bk-empty">该日暂无可约时段，请选择其他日期。</p>'; return; }
         function button(s) {
@@ -281,7 +314,7 @@
         if (S.date && S.time) {
           summaryEl.innerHTML = '<b>' + esc(human(S.date)) + ' ' + esc(S.time) + '</b> · ' + esc(officeName());
         } else {
-          summaryEl.textContent = '请选择预约时间';
+          summaryEl.textContent = S.locId ? '请选择预约时间' : '请先选择办公室';
         }
       }
 
@@ -324,8 +357,8 @@
           return '<button type="button" class="bk-campus-opt' + (o.id === S.locId ? ' is-on' : '') + '" data-location="' + o.id + '" aria-pressed="' + (o.id === S.locId ? 'true' : 'false') + '"><strong>' + esc(centerName(o.name)) + '</strong></button>';
         }).join('');
         if (S.invite) {
-          campusBar.innerHTML = '<div class="bk-pinned-line"><strong>' + esc(officeName()) + '</strong><span>顾问已为您选择校区</span></div>';
-          document.getElementById('campusLabel').textContent = '到访校区';
+          campusBar.innerHTML = '<div class="bk-pinned-line"><strong>' + esc(officeName()) + '</strong><span>顾问已为您选择办公室</span></div>';
+          document.getElementById('campusLabel').textContent = '到访办公室';
         }
       }
 
@@ -339,16 +372,17 @@
         document.getElementById('doneNotesRow').hidden = !d.notes;
         formView.hidden = true; doneView.hidden = false;
         window.scrollTo(0, 0);
-        document.getElementById('againBtn').hidden = Boolean(S.invite);
+        document.getElementById('againBtn').hidden = Boolean(S.invite || edit);
         var link = doneView.querySelector('h1');
         if (link) { link.focus({ preventScroll: true }); }
       }
 
       function backToForm() {
         S.done = null; S.time = null; S.busy = false;
-        nameEl.value = ''; consentEl.checked = false;
+        submission = null; linkedCode = '';
+        nameEl.readOnly = false; nameEl.value = ''; consentEl.checked = false;
         document.getElementById('fSchool').value = ''; document.getElementById('fNotes').value = '';
-        goBtn.disabled = false; goBtn.textContent = '确认预约';
+        goBtn.disabled = false; goBtn.textContent = initialGoText;
         formView.hidden = false; doneView.hidden = true; clearError();
         window.scrollTo(0, 0);
         refreshAll(true);
@@ -359,7 +393,12 @@
         e.preventDefault();
         if (S.busy) { return; }
         var name = nameEl.value.trim();
-        if (!S.date || !S.time) {
+        if (!S.locId) {
+          setError('请选择办公室。');
+          campusBar.querySelector('button')?.focus();
+          return;
+        }
+        if (!S.date || !S.time || S.slots === null) {
           setError('请选择预约日期和时间。');
           var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
           document.getElementById('tHeading').scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' });
@@ -379,14 +418,34 @@
           notes: document.getElementById('fNotes').value.trim(),
           invite: S.invite
         };
-        fetch('/api/booking', {
-          method: 'POST',
-          credentials: 'omit',
-          headers: { 'Content-Type': 'application/json' },
+        var endpoint = '/api/booking';
+        var headers = { 'Content-Type': 'application/json' };
+        var method = 'POST';
+        if (staff) {
+          headers['X-CSRF-Token'] = csrf;
+          endpoint = '/api/bookings/staff';
+          if (edit) {
+            endpoint += '/' + edit.id;
+            method = 'PATCH';
+            body.original = [edit.loc, edit.when, edit.notes];
+          } else {
+            if (linkedCode) body.student_code = linkedCode;
+            else body.new_name = name;
+            var payload = JSON.stringify(body);
+            if (!submission || submission.payload !== payload) {
+              submission = { payload: payload, id: crypto.randomUUID() };
+            }
+            body.request_id = submission.id;
+          }
+        }
+        fetch(endpoint, {
+          method: method,
+          credentials: staff ? 'same-origin' : 'omit',
+          headers: headers,
           body: JSON.stringify(body)
         }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok && j.ok, data: j }; }); })
           .then(function (r) {
-            S.busy = false; goBtn.disabled = false; goBtn.textContent = '确认预约';
+            S.busy = false; goBtn.disabled = false; goBtn.textContent = initialGoText;
             if (!r.ok) {
               var raw = (r.data && r.data.error) || '提交失败，请重试';
               if (/已满/.test(raw)) {
@@ -409,7 +468,7 @@
             showDone();
           })
           .catch(function () {
-            S.busy = false; goBtn.disabled = false; goBtn.textContent = '确认预约';
+            S.busy = false; goBtn.disabled = false; goBtn.textContent = initialGoText;
             setError('网络错误，请重试。');
           });
       }
@@ -445,18 +504,23 @@
       });
       form.addEventListener('submit', onSubmit);
 
-      var want = new URLSearchParams(location.search).get('loc');
-      getJSON('/api/locations').then(function (r) {
+      var want = edit ? edit.loc : params.get('loc');
+      getJSON(staff ? '/api/bookings/staff/options' : '/api/locations', staff).then(function (r) {
         S.offices = (r.ok && r.data.locations) || [];
         if (!S.offices.length) {
           formView.innerHTML = '<header class="bk-hero a-rise"><h1>预约 Y4 测评</h1><p>暂时无法预约，请稍后再试。</p></header>';
           return;
         }
-        var pre = want ? S.offices.filter(function (o) { return String(o.id) === want; })[0] : null;
-        S.locId = (pre || S.offices[0]).id;
+        var pre = want ? S.offices.filter(function (o) { return String(o.id) === String(want); })[0] : null;
+        S.locId = pre ? pre.id : S.invite ? S.offices[0].id : null;
+        if (pre && (staff || edit)) {
+          S.date = edit ? edit.when.slice(0, 10) : params.get('date');
+          S.time = edit ? edit.when.slice(11, 16) : params.get('time');
+        }
         fillOffices();
         if (S.invite) { document.getElementById('inviteHint').hidden = false; }
-        refreshAll(true);
+        if (S.locId) refreshAll(true);
+        else { renderSummary(); renderTimes(); }
       }).catch(function () {
         formView.innerHTML = '<header class="bk-hero a-rise"><h1>预约 Y4 测评</h1><p>加载失败，请刷新重试。</p></header>';
       });

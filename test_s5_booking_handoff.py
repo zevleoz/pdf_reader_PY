@@ -157,7 +157,7 @@ def test_assign_validates_office_availability_and_conflict(world):
 
 
 def test_front_desk_only_today_office_and_no_backend_access(world, monkeypatch):
-    monkeypatch.setattr(tools_bp, "_booking_now", lambda: datetime.combine(date.today(), time(8)))
+    monkeypatch.setattr(tools_bp, "_booking_now", lambda: datetime.combine(date.today() - timedelta(days=1), time(8)))
     admin_client = world["app"].test_client()
     login(admin_client, world["admin"], "admin", "总管")
     today = date.today()
@@ -165,6 +165,7 @@ def test_front_desk_only_today_office_and_no_backend_access(world, monkeypatch):
     r2 = staff_booking(admin_client, world["bj"], "北京学生", day=today)
     b1 = r1.get_json()["booking_id"]
     b2 = r2.get_json()["booking_id"]
+    monkeypatch.setattr(tools_bp, "_booking_now", lambda: datetime.combine(today, time(8)))
     code1 = admin_client.get(f"/api/booking/{b1}/handoff").get_json()["booking"]["student_code"]
 
     front = world["app"].test_client()
@@ -364,15 +365,16 @@ def test_front_staff_create_scopes_dates_and_minimal_receipt(world, monkeypatch)
     base = "/api/bookings/staff"
     options = front.get(base + "/options").json
     assert options["locations"] == [{"id": world["sh"], "name": "上海"}]
-    slots = front.get(base + "/options?date=2026-11-30").json["slots"]
-    assert next(slot for slot in slots if slot["time_slot"] == "09:30")["past"]
+    assert front.get(base + "/options?date=2026-11-30").status_code == 400
+    slots = front.get(base + "/options?date=2026-12-01").json["slots"]
+    assert next(slot for slot in slots if slot["time_slot"] == "09:30")["is_available"]
 
-    body = {"new_name": "前台虚构学生", "appointment_time": "2026-11-30T13:00",
+    body = {"new_name": "前台虚构学生", "appointment_time": "2026-12-01T13:00",
             "request_id": str(uuid4()), "requester_name": "伪造经办人"}
     assert front.post(base, json=body, headers={"X-CSRF-Token": "wrong"}).status_code == 403
     assert front.post(base, json={**body, "location_id": world["bj"]}).status_code == 403
     assert front.post(base, json={**body, "student_code": "Y4-0001"}).status_code == 403
-    assert front.post(base, json={**body, "appointment_time": "2026-11-30T09:30"}).status_code == 409
+    assert front.post(base, json={**body, "appointment_time": "2026-11-30T09:30"}).status_code == 400
     result = front.post(base, json=body)
     assert result.status_code == 200
     bid = result.json["booking_id"]
@@ -380,13 +382,13 @@ def test_front_staff_create_scopes_dates_and_minimal_receipt(world, monkeypatch)
         "student_name", "appointment_date", "appointment_slot", "location_name", "status",
     }
     assert front.post(base, json=body).json == result.json
-    assert front.post(base, json={**body, "appointment_time": "2026-11-30T13:30"}).status_code == 409
+    assert front.post(base, json={**body, "appointment_time": "2026-12-01T13:30"}).status_code == 409
     assert _db.get_booking_detail(bid)["requester_name"] == "前台小周"
-    assert front.get(f"/api/booking/{bid}/handoff").status_code == 200
+    assert front.get(f"/api/booking/{bid}/handoff").status_code == 403
     assert front.post(f"/api/booking/{bid}/cancel").status_code == 403
 
     future = front.post(base, json={**body, "request_id": str(uuid4()),
-                                    "appointment_time": "2026-12-01T13:00"})
+                                    "appointment_time": "2026-12-02T13:00"})
     assert future.status_code == 200
     assert front.get(f"/api/booking/{future.json['booking_id']}/handoff").status_code == 403
     _db.update_user(world["front_sh"], office_ids=[world["sh"], world["bj"]])
@@ -401,7 +403,7 @@ def test_booking_cancel_and_remove_apply_role_scope_and_retry_rules(world, monke
     login(front, world["front_sh"], "front", "前台小周")
     login(advisor, world["advisor"], "advisor", "李顾问", advisor_name="李顾问")
     login(admin, world["admin"], "admin", "总管")
-    body = {"new_name": "导师虚构学生", "appointment_time": "2026-11-30T13:00",
+    body = {"new_name": "导师虚构学生", "appointment_time": "2026-12-01T13:00",
             "request_id": str(uuid4())}
     booking_id = advisor.post("/api/bookings/staff", json=body).json["booking_id"]
     other = admin.post("/api/bookings/staff", json={**body, "new_name": "另一位学生"}).json["booking_id"]
@@ -414,7 +416,7 @@ def test_booking_cancel_and_remove_apply_role_scope_and_retry_rules(world, monke
     assert advisor.post(url + "/cancel").status_code == 200
     assert advisor.post(url + "/cancel").status_code == 200
     assert admin.post(url + "/complete").status_code == 409
-    assert _db.get_slot_booking_counts(date(2026, 11, 30), world["sh"])["13:00"] == 1
+    assert _db.get_slot_booking_counts(date(2026, 12, 1), world["sh"])["13:00"] == 1
     history = "/api/bookings/cancelled?start=2026-11-30"
     assert [row["id"] for row in admin.get(history).json["bookings"]] == [booking_id]
     assert advisor.get(history).status_code == 403
@@ -475,12 +477,15 @@ def test_shared_booking_link_keeps_family_invitations_and_legacy_staff_bookmarks
     front = app.test_client()
     login(front, world["front_sh"], "front", "前台小周")
     staff = front.get("/booking")
-    assert b'id="root"' in staff.data
+    assert b'id="fConsent"' in staff.data
+    assert b'/booking?mine=1' in staff.data
     assert b'/static/booking.css' in staff.data
     assert "no-store" in staff.headers["Cache-Control"]
     assert front.get("/app/booking/new?loc=1").location == "/booking?staff=1&loc=1"
     for url in ("/booking?family=1&loc=1", "/booking?invite=example&loc=1"):
-        assert b'id="fConsent"' in front.get(url).data
+        forced_family = front.get(url)
+        assert b'id="fConsent"' in forced_family.data
+        assert b'/booking?mine=1' not in forced_family.data
     assert front.post("/api/booking", json={}).status_code == 403
 
     viewer = app.test_client()
@@ -488,3 +493,49 @@ def test_shared_booking_link_keeps_family_invitations_and_legacy_staff_bookmarks
     login(viewer, user, "viewer", "只读")
     assert b'id="fConsent"' in viewer.get("/booking").data
     assert viewer.get("/booking?staff=1").status_code == 403
+
+
+def test_staff_can_list_reschedule_and_cancel_only_their_reservations(world, monkeypatch):
+    monkeypatch.setattr(tools_bp, "_booking_now", lambda: datetime(2026, 11, 30, 8))
+    app = world["app"]
+    owner, stranger, admin, family = [app.test_client() for _ in range(4)]
+    login(owner, world["front_sh"], "front", "前台小周")
+    login(stranger, world["front_bj"], "front", "前台小王")
+    login(admin, world["admin"], "admin", "总管")
+    body = {"new_name": "我的虚构学生", "location_id": world["sh"], "appointment_time": "2026-12-01T13:00",
+            "school": "虚构学校", "notes": "原备注"}
+    assert family.post("/api/booking", json={"student_name": "同日家长", "appointment_time": "2026-11-30T13:00"}).status_code == 400
+    for client in (owner, admin):
+        assert client.post("/api/bookings/staff", json={
+            **body, "appointment_time": "2026-11-30T13:00",
+        }).status_code == 400
+    response = owner.post("/api/bookings/staff", json=body)
+    assert response.status_code == 200
+    booking_id = response.json["booking_id"]
+    assert b"/booking?edit=" in owner.get("/booking?mine=1").data
+    assert b"/booking?edit=" not in stranger.get("/booking?mine=1").data
+    assert stranger.get(f"/booking?edit={booking_id}").status_code == 404
+    assert owner.get(f"/booking?edit={booking_id}").status_code == 200
+
+    path = f"/api/bookings/staff/{booking_id}"
+    update = {"location_id": world["sh"], "appointment_time": "2026-12-01T14:00:00",
+              "notes": "更新备注", "original": [world["sh"], "2026-12-01T13:00:00", "原备注"]}
+    assert admin.patch(path, json=update).status_code == 404
+    assert stranger.post(path).status_code == 404
+    assert owner.patch(path, json={**update, "location_id": world["bj"]}).status_code == 403
+    assert owner.patch(path, json={**update, "appointment_time": "2026-11-30T14:00:00"}).status_code == 400
+    assert owner.patch(path, json=update, headers={"X-CSRF-Token": "wrong"}).status_code == 403
+    _db.batch_set_availability(date(2026, 12, 1), [{"time_slot": "14:00", "is_available": False}], world["sh"])
+    assert owner.patch(path, json=update).status_code == 409
+    assert _db.get_booking_detail(booking_id)["appointment_slot"] == "13:00"
+    _db.batch_set_availability(date(2026, 12, 1), [{"time_slot": "14:00", "is_available": True}], world["sh"])
+    assert owner.patch(path, json=update).status_code == 200
+    assert owner.patch(path, json=update).status_code == 200
+    assert owner.patch(path, json={**update, "appointment_time": "2026-12-01T14:30:00"}).status_code == 409
+    record = _db.staff_bookings(world["front_sh"])[0]
+    assert record["school"] == "虚构学校" and record["notes"] == "更新备注"
+    assert record["appointment_time"].strftime("%H:%M") == "14:00"
+    assert _db.get_slot_booking_counts(date(2026, 12, 1), world["sh"]).get("13:00", 0) == 0
+    assert owner.post(path).status_code == 200
+    assert owner.post(path).status_code == 200
+    assert _db.staff_bookings(world["front_sh"])[0]["status"] == "cancelled"

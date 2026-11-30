@@ -40,17 +40,13 @@ def app_page(rest):
     return render_app_page()
 
 
-def render_app_page(*, booking=False):
+def render_app_page():
     index = APP_DIR / "index.html"
     if not index.is_file():
         return "前端尚未构建：请在 frontend/ 运行 npm run build", 503
     html = index.read_text(encoding="utf-8")
     meta = '<meta name="csrf-token" content="%s">' % escape(app_utils.get_csrf_token())
     html = html.replace(BOOT_MARK, meta, 1)
-    if booking:
-        html = html.replace("</head>", '<link rel="stylesheet" href="/static/client.css">'
-                            '<link rel="stylesheet" href="/static/booking.css"></head>', 1)
-        html = html.replace("<title>凭远", "<title>员工预约 · 凭远", 1)
     resp = make_response(html)
     resp.headers["Cache-Control"] = "no-store"
     return resp

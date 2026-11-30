@@ -296,7 +296,7 @@ def test_revoke_office_lists_future_assignments_and_blocks_new_ones(world):
 
 
 def test_front_desk_sees_all_authorized_offices(world, monkeypatch):
-    monkeypatch.setattr(tools_bp, "_booking_now", lambda: datetime.combine(date.today(), datetime.min.time()))
+    monkeypatch.setattr(tools_bp, "_booking_now", lambda: datetime.combine(date.today() - timedelta(days=1), datetime.min.time()))
     client = world["app"].test_client()
     login(client, world["admin"])
     today = date.today()
@@ -305,6 +305,7 @@ def test_front_desk_sees_all_authorized_offices(world, monkeypatch):
     sh_id = staff_booking(client, world["sh"], "今日上海", day=today).get_json()["booking_id"]
     bj_id = staff_booking(client, world["bj"], "今日北京", day=today).get_json()["booking_id"]
     sz_id = staff_booking(client, world["sz"], "今日深圳", day=today).get_json()["booking_id"]
+    monkeypatch.setattr(tools_bp, "_booking_now", lambda: datetime.combine(today, datetime.min.time()))
 
     front = world["app"].test_client()
     login(front, world["front"], "front", "前台", office_id=world["sh"])

@@ -215,10 +215,10 @@ def test_staff_booking_links_existing_student(app, admin, world):
         sess.add(st)
         sess.commit()
         sid = st.id
-    d = date.today()
+    d = _tomorrow()
     r = admin.post("/api/bookings/staff", json={"location_id": _loc(BJ), "appointment_time": _iso(d, "16:30"),
                                                  "student_code": "Y4-0002"})
-    assert r.status_code == 200 and r.get_json()["ok"]  # 员工可约今天
+    assert r.status_code == 200 and r.get_json()["ok"]
     with Session(world) as sess:
         b = sess.get(_db.Booking, r.get_json()["booking_id"])
         assert b.student_id == sid and b.location_id == _loc(BJ) and b.student_name == "已有"

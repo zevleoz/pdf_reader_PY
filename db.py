@@ -1563,6 +1563,68 @@ def change_booking(booking_id: int, *, remove: bool, actor_id: int,
         return True
 
 
+def _owned_staff_booking(actor_id: int):
+    return (Booking.created_by == actor_id, Booking.invite_token.is_(None),
+            func.coalesce(Booking.source, "") != "partner",
+            ~select(PartnerReservation.id).where(PartnerReservation.booking_id == Booking.id).exists())
+
+
+def staff_bookings(actor_id: int, *, booking_id=None):
+    with Session(engine) as sess:
+        stmt = (select(Booking, Location.name).outerjoin(Location, Location.id == Booking.location_id)
+                .where(*_owned_staff_booking(actor_id))
+                .order_by(Booking.appointment_time.desc(), Booking.id.desc()))
+        if booking_id is not None:
+            stmt = stmt.where(Booking.id == booking_id)
+        return [{
+            "id": booking.id, "student_name": booking.student_name, "school": booking.school or "",
+            "notes": booking.notes or "", "location_id": booking.location_id, "location_name": location or "",
+            "appointment_time": booking.appointment_time, "status": booking.status,
+        } for booking, location in sess.execute(stmt)]
+
+
+def manage_own_booking(booking_id: int, actor_id: int, now: datetime, *, office_ids,
+                       location_id=None, appointment=None, original=None, notes=None,
+                       capacity=None):
+    """Check ownership and change the appointment or release its place in one transaction."""
+    with Session(engine) as sess:
+        _lock_booking_location(sess, location_id)
+        booking = sess.scalars(select(Booking).where(
+            Booking.id == booking_id, *_owned_staff_booking(actor_id))).first()
+        if not booking:
+            raise BookingChangeError("预约不存在", 404)
+        if office_ids is not None and booking.location_id not in office_ids:
+            raise BookingChangeError("无权操作该办公室的预约", 403)
+        if appointment is None and booking.status == "cancelled":
+            return False
+        if booking.status not in ("pending", "confirmed") or booking.appointment_time <= now:
+            raise BookingChangeError("只能操作尚未开始的有效预约", 409)
+        old_location = booking.location_id
+        if appointment is None:
+            booking.status = "cancelled"
+        else:
+            current = (old_location, booking.appointment_time.isoformat(), booking.notes or "")
+            target = (location_id, appointment.isoformat(), notes)
+            if target == current:
+                return False
+            if original != current:
+                raise BookingChangeError("预约已更新，请刷新页面后再试。", 409)
+            if target[:2] != current[:2]:
+                office = sess.get(Location, location_id)
+                if not office or not office.active or (office_ids is not None and location_id not in office_ids):
+                    raise BookingChangeError("该办公室不可预约", 403)
+                _check_slot(sess, location_id, appointment, capacity)
+                booking.location_id = location_id
+                booking.appointment_time = appointment
+                booking.assessor_id = None
+                booking.assigned_at = None
+                _touch_location(sess, location_id)
+            booking.notes = notes
+        _touch_location(sess, old_location)
+        sess.commit()
+        return True
+
+
 def delete_booking(booking_id: int) -> None:
     """Delete a booking."""
     with Session(engine) as sess:

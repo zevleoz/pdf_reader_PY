@@ -40,3 +40,39 @@
   background: var(--brand-deep);
   color: #fff;
 }
+
+.bk-mine { width: min(1060px, 90%); margin: 0 auto; padding: 38px 0 64px; }
+.bk-mine-title { margin-bottom: 24px; }
+.bk-mine-title h1 { font: 600 clamp(30px, 4vw, 46px)/1.2 var(--serif); margin: 0 0 6px; }
+.bk-mine-title p, .bk-mine-row small { color: var(--ink-2); }
+.bk-mine-row {
+  display: grid; grid-template-columns: minmax(105px, 1fr) minmax(130px, 1fr) auto;
+  align-items: center; gap: 14px; padding: 12px 0; border-top: 1px solid var(--hair);
+}
+.bk-mine-row small { display: block; }
+.bk-mine-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.bk-mine-cancel { color: var(--brand-deep); min-height: 44px; text-decoration: underline; text-underline-offset: 3px; }
+.bk-mine a:focus-visible, .bk-mine button:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
+@media (max-width: 650px) {
+  .bk-mine-row { grid-template-columns: 1fr 1fr; }
+  .bk-mine-actions { grid-column: 1/-1; }
+}
+
+.bk-shared-form { grid-column: 1/-1; }
+.bk-shared-schedule, .bk-shared-entry { display: grid; align-content: start; gap: 19px; min-width: 0; }
+.bk-shared-entry .details-title { border: 0; padding: 0; margin: 0; }
+.bk-shared-entry .ticket { position: static; grid-column: auto; grid-row: auto; padding: 0; }
+.bk-shared-entry .ticket-date { padding: 6px 0 10px; }
+.bk-shared-entry .ticket-date b { font-size: 44px; }
+.bk-shared-entry .ticket dl { margin-top: 9px; gap: 6px 10px; }
+@media (min-width: 900px) {
+  #formView .bk-hero { padding-top: 26px; padding-bottom: 24px; margin-bottom: 26px; }
+  #formView .bk-hero h1 { font-size: clamp(36px, 4vw, 52px); margin-block: 6px 8px; }
+  .bk-shared-form { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr); gap: 5%; align-items: start; }
+  .bk-shared-entry { position: sticky; top: 20px; border-inline-start: 1px solid var(--hair); padding-inline-start: 25px; }
+  .bk-shared-entry .bk-submit { justify-content: flex-end; }
+  .bk-shared-entry .bk-summary { display: none; }
+}
+@media (max-width: 899px) {
+  .bk-shared-entry .ticket { display: none; }
+}

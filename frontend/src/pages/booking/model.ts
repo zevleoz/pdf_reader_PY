@@ -26,7 +26,6 @@ export type Week = {
   slots: Slot[];
 };
 export type StudentHit = { name: string; student_code: string; school: string; advisor_name: string };
-export type Picked = { code: string; name: string } | { code: ""; name: string; isNew: true };
 
 export const TIMES = [
   "09:00", "09:30", "10:00", "10:30", "11:00",
