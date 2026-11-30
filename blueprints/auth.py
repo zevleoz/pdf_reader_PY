@@ -31,6 +31,9 @@ def _platform_cards() -> list:
     from blueprints.m1 import M1_PARTS
 
     role = session.get("role")
+    if role == "booking":
+        return [{"key": "booking", "title": "员工预约", "desc": "新建和管理本人预约",
+                 "entry": "进入预约", "href": "/booking?mine=1", "blank": False}]
     if role == "front":
         href, desc, entry = "/app/handoff", "今日预约与交接", "进入前台交接"
     elif role == "viewer":
@@ -95,10 +98,21 @@ def api_admin_login():
         app_utils.rate_fail_record(scope='login')
         return jsonify({"ok": False, "error": "系统已升级，请使用账号密码登录"}), 400
     user = _db.verify_user(username, password)
+    if not user and "@" in username and username != username.lower():
+        booking_user = _db.verify_user(username.lower(), password)
+        if booking_user and booking_user["role"] == "booking":
+            user = booking_user
     if not user:
         app_utils.rate_fail_record(scope='login')
         return jsonify({"ok": False, "error": "用户名或密码错误"}), 401
     app_utils.rate_fail_clear(scope='login')
+    start_staff_session(user)
+    return jsonify({"ok": True, "role": user['role'],
+                    "display_name": session['display_name']})
+
+
+def start_staff_session(user):
+    session.clear()
     session['user_id'] = user['id']
     session['role'] = user['role']
     session['advisor_name'] = user.get('advisor_name') or ''
@@ -108,8 +122,6 @@ def api_admin_login():
     session['m1_access'] = user['m1_access']
     session['m1_admin'] = user.get('m1_admin') or 0
     session.permanent = True
-    return jsonify({"ok": True, "role": user['role'],
-                    "display_name": session['display_name']})
 
 
 @bp.route("/api/admin/logout", methods=["POST"])

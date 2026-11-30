@@ -78,3 +78,16 @@
 }
 
 .nav-end a { color: var(--ink-2); text-underline-offset: 4px; }
+
+.bk-signup-prompt { margin-block: 24px; padding-block: 18px; border-block: 1px solid var(--hair); }
+.bk-signup-prompt h2, .bk-signup-dialog h2 { margin: 0; font: 600 22px/1.35 var(--serif); }
+.bk-signup-prompt p { margin: 5px 0 12px; color: var(--ink-2); }
+.bk-signup-dialog { width: min(460px, calc(100% - 32px)); padding: 24px; background: var(--surface); color: var(--ink); border: 1px solid var(--hair); border-radius: 10px; }
+.bk-signup-dialog::backdrop { background: rgba(29, 26, 23, .55); }
+.bk-signup-heading, .bk-signup-code { display: flex; align-items: end; justify-content: space-between; gap: 10px; }
+.bk-signup-heading { align-items: center; margin-bottom: 16px; }
+.bk-signup-dialog form { display: grid; gap: 14px; }
+.bk-signup-code label { flex: 1; min-width: 0; }
+.bk-signup-code button { flex-shrink: 0; }
+.bk-signup-dialog button:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
+.bk-signup-dialog :is(.bk-help, .bk-error) { margin: 0; }

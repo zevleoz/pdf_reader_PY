@@ -55,3 +55,15 @@
 >
 > 已移除：旧 `ADMIN_PASSWORD` 不再被任何代码读取（登录走 users 表），常量已删除；
 > 若 `.env.production` 仍保留该值可安全清除。
+
+## 预约账号注册
+
+免登录预约可直接使用。要在预约回执上开放注册，在服务的环境文件中配置
+`BOOKING_COMPANY_EMAIL_DOMAINS`（公司邮箱域名，多个值用逗号分隔）、
+`BOOKING_SMTP_HOST` 和 `BOOKING_SMTP_FROM`。如邮件服务需要认证，设置
+`BOOKING_SMTP_USERNAME` 和 `BOOKING_SMTP_PASSWORD`。
+默认使用 TCP 587 和 STARTTLS。若邮件服务要求隐式 TLS，设置
+`BOOKING_SMTP_TLS=implicit`，默认使用 TCP 465。可用 `BOOKING_SMTP_PORT` 覆盖端口。
+
+注册通过邮箱验证码确认，账号仅能新建预约和管理自己的预约。正常的匿名预约成功后，
+回执中的注册入口有效一小时。未配置邮件验证时，预约表单仍可使用。

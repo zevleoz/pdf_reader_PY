@@ -583,3 +583,71 @@ def test_no_login_intake_records_the_entered_advisor_without_granting_account_ac
     assert events == [(booking_id, "created")]
     assert anonymous.post(f"/api/bookings/staff/{booking_id}").status_code == 401
     assert _db.staff_bookings(world["advisor"]) == []
+
+
+def test_booking_receipt_enrolls_verified_company_email_with_booking_only_access(world, monkeypatch):
+    from blueprints import app_shell, auth
+    import booking_signup
+
+    app = world["app"]
+    app.register_blueprint(app_shell.bp)
+    app.register_blueprint(auth.bp)
+    monkeypatch.setenv("BOOKING_COMPANY_EMAIL_DOMAINS", "company.test")
+    monkeypatch.setenv("BOOKING_SMTP_HOST", "smtp.company.test")
+    monkeypatch.setenv("BOOKING_SMTP_FROM", "bookings@company.test")
+    monkeypatch.setattr(tools_bp, "_booking_now", lambda: datetime(2026, 11, 30, 8))
+    deliveries = {}
+    monkeypatch.setattr(booking_signup, "send_code", lambda email, code: deliveries.update({email: code}))
+    person = app.test_client()
+    response = person.post("/api/booking/intake", json={
+        "student_name": "首次虚构学生", "advisor_name": "虚构同事", "location_id": world["sh"],
+        "appointment_time": "2026-12-01T13:00:00",
+    })
+    assert response.status_code == 200
+    receipt = response.json["registration_token"]
+    first_booking = response.json["booking_id"]
+    send_path = "/api/booking/signup/code"
+    finish_path = "/api/booking/signup"
+    signup = {"receipt": receipt, "email": "Demo@COMPANY.TEST"}
+    assert person.post(send_path, json={**signup, "email": "demo@other.test"}).status_code == 400
+    assert person.post(send_path, json={**signup, "receipt": "forged"}).status_code == 400
+    assert person.post(send_path, json=signup).status_code == 200
+    assert person.post(send_path, json=signup).status_code == 429
+    code = deliveries["demo@company.test"]
+    password = "my test booking password"
+    wrong = "000000" if code != "000000" else "000001"
+    assert person.post(finish_path, json={**signup, "password": password, "code": wrong}).status_code == 400
+    assert person.post(finish_path, json={**signup, "password": password, "code": code}).status_code == 200
+
+    user = _db.verify_user("demo@company.test", password)
+    assert (user["role"], user["student_scope"], user["detail_level"], user["m1_access"]) == (
+        "booking", "none", "summary", 0,
+    )
+    assert [row["id"] for row in _db.staff_bookings(user["id"])] == [first_booking]
+    assert "首次虚构学生" in person.get("/booking?mine=1").get_data(as_text=True)
+    assert person.get("/booking?mine=1").status_code == 200
+    assert person.get("/platforms").location == "/booking?mine=1"
+    for path in ("/app/workbench", "/app/handoff", "/tools/bookings", "/api/app/boot",
+                 "/api/handoff/bookings", "/api/bookings/week", "/api/students/search",
+                 "/api/profiling/students"):
+        assert person.get(path).status_code == 403, path
+    assert person.post("/api/bookings/staff", json={
+        "student_code": "Y4-0001", "location_id": world["sh"], "appointment_time": "2026-12-01T15:30:00",
+    }, headers={"X-CSRF-Token": app_utils_token(person)}).status_code == 403
+    again = person.post("/api/bookings/staff", json={
+        "new_name": "后续虚构学生", "advisor_name": "虚构同事", "location_id": world["sh"],
+        "appointment_time": "2026-12-01T15:30:00",
+    }, headers={"X-CSRF-Token": app_utils_token(person)})
+    assert again.status_code == 200
+    another = app.test_client()
+    assert another.post(finish_path, json={**signup, "password": password, "code": code}).status_code == 409
+    assert another.post("/api/admin/login", json={"username": "DEMO@COMPANY.TEST", "password": password}).status_code == 200
+    assert "后续虚构学生" in another.get("/booking?mine=1").get_data(as_text=True)
+    assert another.post(f"/api/bookings/staff/{first_booking}",
+                        headers={"X-CSRF-Token": app_utils_token(another)}).status_code == 200
+    assert _db.get_booking_detail(first_booking)["status"] == "cancelled"
+
+
+def app_utils_token(client):
+    with client.session_transaction() as session:
+        return session.get("_csrf_token", "")

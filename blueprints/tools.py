@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import re
+import smtplib
 import os
 import secrets
 from uuid import UUID
@@ -13,8 +15,9 @@ from flask import (Blueprint, abort, current_app, jsonify, make_response, redire
                    render_template, request, send_file, url_for)
 from sqlalchemy.exc import IntegrityError
 
+import booking_signup
 import db as _db
-from blueprints.auth import _csrf_required
+from blueprints.auth import _csrf_required, start_staff_session
 import extract
 import evaluation_rules as _eval_rules
 import feishu_notify
@@ -23,7 +26,7 @@ from minutes_docx import build_minutes_docx
 from app_utils import (BASE_DIR, DATA_DIR, admin_required, role_required,
                        student_scoped, minutes_scoped, _student_forbidden,
                        _report_forbidden, _minutes_forbidden, can_see_full,
-                       _advisor_scope, current_user, get_csrf_token, is_authenticated)
+                       _advisor_scope, current_user, get_csrf_token, is_authenticated, rate_check)
 from ai_client import (_assemble_e4_protocol, _build_phase1_md_text,
                        _build_qualification_view, _build_y4_interpret_context,
                        _build_y4_payload, _dashscope_chat,
@@ -678,7 +681,7 @@ def booking_page():
     family = "invite" in request.args or request.args.get("family") == "1"
     management_requested = any(key in request.args for key in ("mine", "edit"))
     user = current_user() if not family and is_authenticated() else {}
-    staff = user.get("role") in ("admin", "advisor", "front")
+    staff = user.get("role") in ("admin", "advisor", "front", "booking")
     if management_requested and not staff:
         if user:
             abort(403)
@@ -704,7 +707,7 @@ def booking_page():
         back = "/booking?mine=1"
     elif staff:
         code = request.args.get("student", "").strip()
-        if code and user["role"] != "front":
+        if code and user["role"] in ("admin", "advisor"):
             student = _db.get_student_by_code(code)
             scope = None if user["role"] == "admin" else _advisor_scope()
             if student and (scope is None or student.get("advisor_name") == scope):
@@ -714,7 +717,7 @@ def booking_page():
                     back = url_for("app_shell.app_page", rest="students/" + code)
         if user["role"] == "front":
             back = "/app/handoff"
-        elif request.args.get("from") == "calendar":
+        elif user["role"] in ("admin", "advisor") and request.args.get("from") == "calendar":
             back = "/app/booking"
 
     bookings = _db.staff_bookings(user["user_id"]) if mine else []
@@ -724,6 +727,9 @@ def booking_page():
     response = make_response(render_template(template, staff=staff, edit=edit, linked=linked,
                                               back=back, bookings=bookings,
                                               initial_advisor=initial_advisor,
+                                              booking_signup_enabled=booking_signup.configured(),
+                                              booking_only=staff and user["role"] == "booking",
+                                              booking_returning=not family and not staff,
                                               booking_csrf=get_csrf_token() if staff else ""))
     response.headers["Cache-Control"] = "private, no-store"
     return response
@@ -787,7 +793,7 @@ def _staff_create_location(user, raw):
 
 
 @bp.route("/api/bookings/staff/options")
-@role_required("admin", "advisor", "front")
+@role_required("admin", "advisor", "front", "booking")
 def api_staff_booking_options():
     user = current_user()
     day_text = request.args.get("date")
@@ -1096,7 +1102,62 @@ def _create_booking_without_login(*, intake):
             return _err("该邀请链接已预约过，请联系顾问", 409)
         raise
     feishu_notify.notify_booking(booking_id, "created")
-    return jsonify({"ok": True, "booking_id": booking_id, "student_id": student_id})
+    result = {"ok": True, "booking_id": booking_id, "student_id": student_id}
+    if intake and not invite and booking_signup.configured():
+        created_at = _db.booking_signup_created_at(booking_id)
+        if created_at:
+            result["registration_token"] = booking_signup.grant(booking_id, created_at)
+    response = jsonify(result)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@bp.route("/api/booking/signup/code", methods=["POST"])
+@bp.route("/api/booking/signup", methods=["POST"])
+def api_booking_signup():
+    if not booking_signup.configured():
+        return _err("公司邮箱验证暂不可用。", 503)
+    if is_authenticated():
+        return _err("你已登录，可以直接打开我的预约。", 409)
+    if not rate_check(12, scope="booking-signup"):
+        return _err("操作过于频繁，请稍后重试。", 429)
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return _err("请填写注册信息。")
+    receipt = booking_signup.read_grant(data.get("receipt"))
+    if not receipt:
+        return _err("注册链接已失效，请使用新的预约回执。", 400)
+    email = booking_signup.company_email(data.get("email"))
+    if not email:
+        return _err("请输入有效的公司邮箱。")
+    booking_id, created_at = receipt
+    try:
+        if request.path.endswith("/code"):
+            code = f"{secrets.randbelow(1000000):06d}"
+            _db.reserve_booking_signup(booking_id, created_at, email,
+                                       booking_signup.code_digest(booking_id, email, code))
+            booking_signup.send_code(email, code)
+            return jsonify(ok=True)
+        code = data.get("code")
+        password = data.get("password")
+        if not isinstance(code, str) or not re.fullmatch(r"[0-9]{6}", code):
+            return _err("请输入 6 位邮箱验证码。")
+        if not isinstance(password, str) or not 8 <= len(password) <= 128:
+            return _err("请设置 8–128 个字符的密码。")
+        user_id = _db.finish_booking_signup(booking_id, created_at, email,
+                                            booking_signup.code_digest(booking_id, email, code),
+                                            password)
+    except _db.BookingChangeError as exc:
+        return _err(str(exc), exc.status)
+    except IntegrityError:
+        return _err("该邮箱无法用于新注册，请登录已有账号。", 409)
+    except (smtplib.SMTPException, OSError, ValueError):
+        current_app.logger.warning("Unable to send booking signup code")
+        return _err("验证码暂时无法发送，请稍后重试。", 503)
+    if user_id is None:
+        return _err("验证码不正确或已过期。")
+    start_staff_session(_db.get_user_by_id(user_id))
+    return jsonify(ok=True, next="/booking?mine=1")
 
 
 @bp.route("/admin/bookings")
@@ -1234,7 +1295,7 @@ def api_bookings_week():
 
 
 @bp.route("/api/bookings/staff", methods=["POST"])
-@role_required("admin", "advisor", "front")
+@role_required("admin", "advisor", "front", "booking")
 @_csrf_required
 def api_booking_staff():
     """员工代约：student_code 关联已有学生，或 new_name 新建学生。"""
@@ -1256,7 +1317,7 @@ def api_booking_staff():
     if not isinstance(code, str) or not isinstance(new_name, str):
         return _err("学生参数错误")
     code, new_name = code.strip(), new_name.strip()
-    if front and code:
+    if user["role"] in ("front", "booking") and code:
         return _err("已有档案的学生请由导师预约", 403)
     if bool(code) == bool(new_name) or len(new_name) > 100:
         return _err("请选择已有学生，或填写新学生姓名（最多 100 字）")
@@ -1269,7 +1330,7 @@ def api_booking_staff():
     source = _clean_source(str(data.get("source") or ""), "internal")
     if front and source not in ("internal", "walk_in"):
         source = "internal"
-    scope = None if user["role"] in ("admin", "front") else _advisor_scope()
+    scope = None if user["role"] in ("admin", "front", "booking") else _advisor_scope()
     student = _db.get_student_by_code(code) if code else None
     if code and not student:
         return _err("找不到该学生", 404)
@@ -1345,7 +1406,7 @@ def api_booking_staff():
 
 
 @bp.route("/api/bookings/staff/<int:booking_id>", methods=["PATCH", "POST"])
-@role_required("admin", "advisor", "front")
+@role_required("admin", "advisor", "front", "booking")
 @_csrf_required
 def api_manage_own_booking(booking_id):
     user = current_user()

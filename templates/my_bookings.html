@@ -11,7 +11,9 @@
   <header class="py-top">
     <div class="py-top-in">
       <img src="/branding/logo_inline.png" alt="凭远教育" />
-      <nav class="nav-end" aria-label="预约中心"><a href="/booking">新建预约</a></nav>
+      <nav class="nav-end" aria-label="预约中心"><a href="/booking">新建预约</a>
+        {% if booking_only %}<a href="/logout">退出</a>{% endif %}
+      </nav>
     </div>
   </header>
   <main class="bk-mine">

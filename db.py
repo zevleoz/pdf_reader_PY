@@ -313,6 +313,16 @@ class FeishuBindingChallenge(Base):
     attempts_left = Column(Integer, nullable=False)
 
 
+class BookingSignupChallenge(Base):
+    __tablename__ = "booking_signup_challenges"
+
+    booking_id = Column(Integer, ForeignKey("bookings.id", ondelete="CASCADE"), primary_key=True)
+    email = Column(String(100), nullable=False, index=True)
+    code_digest = Column(String(64), nullable=False)
+    requested_at = Column(DateTime, nullable=False)
+    attempts_left = Column(Integer, nullable=False)
+
+
 def init_db() -> None:
     """Create tables if they don't exist, and run migrations."""
     # 2.0 问卷子系统（Agent C）的 7 张表定义在 questionnaire_store，
@@ -3724,7 +3734,7 @@ def get_dimension_balance() -> Dict[str, Any]:
 
 # ─── User CRUD（2.0 角色体系）──────────────────────────────────
 
-VALID_ROLES = ("admin", "advisor", "viewer", "front")
+VALID_ROLES = ("admin", "advisor", "viewer", "front", "booking")
 VALID_STUDENT_SCOPES = ("all", "own", "none")
 VALID_DETAIL_LEVELS = ("full", "summary")
 # 角色默认值：(student_scope, detail_level, m1_access)
@@ -3734,6 +3744,7 @@ ROLE_ACCOUNT_DEFAULTS = {
     "viewer": ("all", "summary", 0),
     # 前台只处理当日预约与账号交接，不获得任何学生档案范围
     "front": ("none", "summary", 0),
+    "booking": ("none", "summary", 0),
 }
 # 未知角色（未登录等）一律按最窄范围处理
 _UNKNOWN_ROLE_ACCOUNT = ("own", "summary", 0)
@@ -3764,10 +3775,12 @@ def effective_account_settings(role, student_scope=None, detail_level=None,
             m1 = 1 if int(m1_access) else 0
         except (TypeError, ValueError):
             m1 = defaults[2]
-    m1 = 0 if role in ("viewer", "front") else m1
+    m1 = 0 if role in ("viewer", "front", "booking") else m1
     scope = student_scope if student_scope in VALID_STUDENT_SCOPES else defaults[0]
-    if role == "front":
+    if role in ("front", "booking"):
         scope = "none"
+    if role == "booking":
+        detail_level = "summary"
     return {
         "student_scope": scope,
         "detail_level": detail_level if detail_level in VALID_DETAIL_LEVELS else defaults[1],
@@ -3802,7 +3815,7 @@ def _account_values_to_store(role, advisor_name, student_scope, detail_level,
     if role == "admin":
         scope, detail, m1 = ROLE_ACCOUNT_DEFAULTS["admin"]
         return {"student_scope": scope, "detail_level": detail, "m1_access": m1}
-    if role == "front":
+    if role in ("front", "booking"):
         return {"student_scope": "none", "detail_level": "summary", "m1_access": 0}
     if student_scope == "own" and not (advisor_name or "").strip():
         raise ValueError("名下学生范围需要绑定顾问姓名")
@@ -4013,7 +4026,7 @@ def create_user(username: str, password: str, role: str,
         effective_account_settings(role, None, None, account["m1_access"],
                                    _clean_m1_admin(m1_admin))["m1_admin"]
         if role == "advisor" else None)
-    if role == "front":
+    if role in ("front", "booking"):
         is_assessor = 0
     office = int(office_id) if office_id not in (None, "") else None
     authorized: List[int] = []
@@ -4159,7 +4172,7 @@ def update_user(user_id: int, password: Optional[str] = None,
             authorized = [int(office_id)] if office_id != "" else []
         if authorized is not None:
             values["office_id"] = authorized[0] if authorized else None
-        if final_role == "front":
+        if final_role in ("front", "booking"):
             values["is_assessor"] = 0
             if values.get("office_id", current.office_id) in (None, ""):
                 raise ValueError("前台账号需要绑定办公室")
@@ -4250,6 +4263,75 @@ def has_unfinished_bookings(user_id: int) -> bool:
         return bool(future)
 
 
+def booking_signup_created_at(booking_id):
+    with Session(engine) as sess:
+        booking = sess.get(Booking, booking_id)
+        return booking.created_at.isoformat() if booking and booking.created_at else ""
+
+
+def _unclaimed_intake(sess, booking_id, created_at):
+    booking = sess.get(Booking, booking_id)
+    if (booking and booking.source == "internal" and booking.created_by is None
+            and booking.invite_token is None and booking.status in ("pending", "confirmed")
+            and booking.created_at and booking.created_at.isoformat() == created_at):
+        return booking
+    return None
+
+
+def _booking_email_in_use(sess, email):
+    return sess.execute(select(User.id).where(
+        (func.lower(User.username) == email) | (func.lower(User.email) == email)
+    ).limit(1)).first() is not None
+
+
+def reserve_booking_signup(booking_id, created_at, email, code_digest):
+    now = datetime.utcnow()
+    with Session(engine) as sess, sess.begin():
+        _lock_booking_location(sess, None)
+        if not _unclaimed_intake(sess, booking_id, created_at):
+            raise BookingChangeError("预约无法用于注册，请重新打开预约页。", 409)
+        challenge = BookingSignupChallenge
+        recent = sess.execute(select(challenge.booking_id).where(
+            (challenge.booking_id == booking_id) | (challenge.email == email),
+            challenge.requested_at > now - timedelta(minutes=1),
+        ).limit(1)).first()
+        if recent:
+            raise BookingChangeError("请稍候一分钟，再获取验证码。", 429)
+        if _booking_email_in_use(sess, email):
+            raise BookingChangeError("该邮箱无法用于新注册，请使用公司邮箱或登录已有账号。", 409)
+        sess.execute(delete(challenge).where(challenge.requested_at < now - timedelta(days=1)))
+        sess.merge(challenge(booking_id=booking_id, email=email, code_digest=code_digest,
+                             requested_at=now, attempts_left=5))
+
+
+def finish_booking_signup(booking_id, created_at, email, code_digest, password):
+    from werkzeug.security import generate_password_hash
+
+    with Session(engine) as sess, sess.begin():
+        _lock_booking_location(sess, None)
+        booking = _unclaimed_intake(sess, booking_id, created_at)
+        if not booking:
+            raise BookingChangeError("预约无法用于注册，请登录已有账号。", 409)
+        challenge = sess.get(BookingSignupChallenge, booking_id)
+        if (not challenge or challenge.email != email or challenge.attempts_left <= 0
+                or challenge.requested_at <= datetime.utcnow() - timedelta(minutes=10)):
+            return None
+        challenge.attempts_left -= 1
+        if not compare_digest(challenge.code_digest, code_digest):
+            return None
+        if _booking_email_in_use(sess, email):
+            raise BookingChangeError("该邮箱无法用于新注册，请登录已有账号。", 409)
+        user = User(username=email, email=email, password_hash=generate_password_hash(password),
+                    role="booking", advisor_name=booking.advisor_name or None,
+                    display_name=booking.requester_name or booking.advisor_name or email,
+                    **_account_values_to_store("booking", None, None, None, None))
+        sess.add(user)
+        sess.flush()
+        booking.created_by = user.id
+        sess.delete(challenge)
+        return user.id
+
+
 def reserve_feishu_binding(user_id: int, challenge_id: str, code_digest: str) -> bool:
     """Reserve one send per account per minute, across workers and login sessions."""
     if engine.dialect.name == "postgresql":
@@ -4310,7 +4392,7 @@ def get_feishu_open_ids_for_advisor(advisor_name: str) -> List[str]:
             select(User).where(
                 User.advisor_name == name,
                 User.is_active == 1,
-                User.role != "viewer",
+                User.role.in_(("admin", "advisor", "front")),
             )
         ).all()
     return _collect_feishu_open_ids(rows)

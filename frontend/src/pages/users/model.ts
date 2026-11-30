@@ -56,7 +56,7 @@ export function userOfficeIds(user: UserRow): number[] {
   return user.office_id == null ? [] : [user.office_id];
 }
 
-export const ROLE_LABEL: Record<string, string> = { admin: "管理员", advisor: "顾问", viewer: "只读", front: "前台" };
+export const ROLE_LABEL: Record<string, string> = { admin: "管理员", advisor: "顾问", viewer: "只读", front: "前台", booking: "仅预约" };
 
 export const ROLE_DEFAULTS: Record<Role, { student_scope: string; detail_level: string; m1_access: boolean }> = {
   admin: { student_scope: "all", detail_level: "full", m1_access: true },

@@ -400,7 +400,7 @@ def minutes_scoped(f):
 # ---------------------------------------------------------------------------
 # 管理端导航与模板上下文（Agent B Layout 契约：02-admin-ui-framework.md 5.3/5.4）
 # ---------------------------------------------------------------------------
-ROLE_LABELS = {"admin": "管理员", "advisor": "顾问", "viewer": "只读", "front": "前台"}
+ROLE_LABELS = {"admin": "管理员", "advisor": "顾问", "viewer": "只读", "front": "前台", "booking": "仅预约"}
 
 # 七组导航严格按 spec 5.1。key 即 ``nav_active`` 取值；子项 ``roles`` 缺省表示
 # 所有已登录角色可见，显式声明时按角色过滤（过滤后无可见项的分组整组隐藏）。
@@ -498,9 +498,26 @@ def register_front_desk_guard(app) -> None:
     @app.before_request
     def _front_desk_guard():
         path = request.path or "/"
-        if path.startswith(("/static/", "/app/assets/")) or path == "/m1/assets/login_crest_white.png":
+        if not is_authenticated():
             return None
-        if not is_authenticated() or session.get("role") != "front":
+        role = session.get("role")
+        if role == "booking":
+            if path in ("/", "/platforms"):
+                return redirect("/booking?mine=1")
+            if request.endpoint in {
+                "auth.login_page", "auth.api_admin_login", "auth.api_admin_logout", "auth.logout",
+                "tools.booking_page", "tools.api_booking_staff", "tools.api_staff_booking_options",
+                "tools.api_manage_own_booking", "app_shell.staff_booking_page",
+            } or (request.method in ("GET", "HEAD") and path in {
+                "/branding/logo_inline.png", "/branding/logo_color.png",
+                "/static/client.css", "/static/booking.css", "/static/booking-landscape.png",
+                "/m1/assets/login_crest_white.png", "/favicon.ico",
+            }):
+                return None
+            if _is_api_request():
+                return jsonify({"ok": False, "error": "此账号仅可管理本人预约"}), 403
+            abort(403)
+        if role != "front" or path.startswith(("/static/", "/app/assets/")) or path == "/m1/assets/login_crest_white.png":
             return None
         if path in ("/", "/platforms"):
             return redirect("/app/handoff")
