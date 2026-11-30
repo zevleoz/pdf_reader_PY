@@ -10,6 +10,7 @@ from hmac import compare_digest, digest
 from flask import (Blueprint, current_app, jsonify, redirect, render_template, request,
                    session)
 
+import booking_signup
 import db as _db
 import app_utils
 import feishu_notify
@@ -98,10 +99,12 @@ def api_admin_login():
         app_utils.rate_fail_record(scope='login')
         return jsonify({"ok": False, "error": "系统已升级，请使用账号密码登录"}), 400
     user = _db.verify_user(username, password)
-    if not user and "@" in username and username != username.lower():
-        booking_user = _db.verify_user(username.lower(), password)
-        if booking_user and booking_user["role"] == "booking":
-            user = booking_user
+    if not user:
+        identifier = booking_signup.normalize_identifier(username)
+        if identifier and identifier != username:
+            booking_user = _db.verify_user(identifier, password)
+            if booking_user and booking_user["role"] == "booking":
+                user = booking_user
     if not user:
         app_utils.rate_fail_record(scope='login')
         return jsonify({"ok": False, "error": "用户名或密码错误"}), 401

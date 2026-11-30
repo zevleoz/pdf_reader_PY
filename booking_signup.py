@@ -1,32 +1,36 @@
-"""Company-email verification for booking accounts."""
+"""Booking account identifiers and signed signup receipts."""
 from __future__ import annotations
 
 import os
-from hmac import digest
 import re
-import smtplib
-import ssl
-from email.message import EmailMessage
 
 from flask import current_app
 from itsdangerous import BadData, URLSafeTimedSerializer
 
 
-def _domains() -> set[str]:
-    return {value.strip().lower() for value in os.environ.get("BOOKING_COMPANY_EMAIL_DOMAINS", "app-ark.com").split(",")
-            if value.strip()}
-
-
-def configured() -> bool:
-    return bool(_domains() and os.environ.get("BOOKING_SMTP_HOST") and os.environ.get("BOOKING_SMTP_FROM"))
-
-
-def company_email(value) -> str:
-    email = value.strip().lower() if isinstance(value, str) else ""
-    if (len(email) > 100 or not re.fullmatch(r"[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+", email)
-            or email.rsplit("@", 1)[-1] not in _domains()):
+def normalize_identifier(value) -> str:
+    if not isinstance(value, str):
         return ""
-    return email
+    value = value.strip()
+    if "@" in value:
+        email = value.lower()
+        if len(email) <= 100 and re.fullmatch(r"[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+", email):
+            return email
+        return ""
+    phone = re.sub(r"[\s()-]", "", value)
+    if re.fullmatch(r"1[0-9]{10}", phone):
+        return "+86" + phone
+    return phone if re.fullmatch(r"\+[1-9][0-9]{7,14}", phone) else ""
+
+
+def signup_identifier(value) -> str:
+    identifier = normalize_identifier(value)
+    if "@" in identifier:
+        domains = {domain.strip().lower() for domain in
+                   os.environ.get("BOOKING_COMPANY_EMAIL_DOMAINS", "app-ark.com").split(",")}
+        if identifier.rsplit("@", 1)[-1] not in domains:
+            return ""
+    return identifier
 
 
 def _serializer():
@@ -48,30 +52,3 @@ def read_grant(token) -> tuple[int, str] | None:
             or payload[0] <= 0 or not isinstance(payload[1], str)):
         return None
     return payload[0], payload[1]
-
-
-def code_digest(booking_id: int, email: str, code: str) -> str:
-    key = current_app.secret_key
-    key = key.encode() if isinstance(key, str) else key
-    return digest(key, f"booking-signup:{booking_id}:{email}:{code}".encode(), "sha256").hex()
-
-
-def send_code(email: str, code: str) -> None:
-    message = EmailMessage()
-    message["From"] = os.environ["BOOKING_SMTP_FROM"]
-    message["To"] = email
-    message["Subject"] = "凭远预约账号验证码"
-    message.set_content(f"你的预约账号验证码是 {code}。验证码 10 分钟内有效。")
-    host = os.environ["BOOKING_SMTP_HOST"]
-    implicit_tls = os.environ.get("BOOKING_SMTP_TLS", "starttls") == "implicit"
-    port = int(os.environ.get("BOOKING_SMTP_PORT", "465" if implicit_tls else "587"))
-    context = ssl.create_default_context()
-    connection = (smtplib.SMTP_SSL(host, port, timeout=8, context=context) if implicit_tls
-                  else smtplib.SMTP(host, port, timeout=8))
-    with connection as mail:
-        if not implicit_tls:
-            mail.starttls(context=context)
-        username = os.environ.get("BOOKING_SMTP_USERNAME")
-        if username:
-            mail.login(username, os.environ.get("BOOKING_SMTP_PASSWORD", ""))
-        mail.send_message(message)

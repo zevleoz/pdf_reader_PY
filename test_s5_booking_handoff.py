@@ -585,19 +585,14 @@ def test_no_login_intake_records_the_entered_advisor_without_granting_account_ac
     assert _db.staff_bookings(world["advisor"]) == []
 
 
-def test_booking_receipt_enrolls_verified_company_email_with_booking_only_access(world, monkeypatch):
+def test_booking_receipt_signup_uses_unique_email_or_phone_with_booking_only_access(world, monkeypatch):
     from blueprints import app_shell, auth
-    import booking_signup
 
     app = world["app"]
     app.register_blueprint(app_shell.bp)
     app.register_blueprint(auth.bp)
     monkeypatch.delenv("BOOKING_COMPANY_EMAIL_DOMAINS", raising=False)
-    monkeypatch.setenv("BOOKING_SMTP_HOST", "smtp.company.test")
-    monkeypatch.setenv("BOOKING_SMTP_FROM", "bookings@company.test")
     monkeypatch.setattr(tools_bp, "_booking_now", lambda: datetime(2026, 11, 30, 8))
-    deliveries = {}
-    monkeypatch.setattr(booking_signup, "send_code", lambda email, code: deliveries.update({email: code}))
     person = app.test_client()
     response = person.post("/api/booking/intake", json={
         "student_name": "首次虚构学生", "advisor_name": "虚构同事", "location_id": world["sh"],
@@ -606,19 +601,13 @@ def test_booking_receipt_enrolls_verified_company_email_with_booking_only_access
     assert response.status_code == 200
     receipt = response.json["registration_token"]
     first_booking = response.json["booking_id"]
-    send_path = "/api/booking/signup/code"
     finish_path = "/api/booking/signup"
-    signup = {"receipt": receipt, "email": "Demo@APP-ARK.COM"}
-    for rejected in ("demo@other.test", "demo@app-ark.com.other.test", "demo@sub.app-ark.com"):
-        assert person.post(send_path, json={**signup, "email": rejected}).status_code == 400
-    assert person.post(send_path, json={**signup, "receipt": "forged"}).status_code == 400
-    assert person.post(send_path, json=signup).status_code == 200
-    assert person.post(send_path, json=signup).status_code == 429
-    code = deliveries["demo@app-ark.com"]
     password = "my test booking password"
-    wrong = "000000" if code != "000000" else "000001"
-    assert person.post(finish_path, json={**signup, "password": password, "code": wrong}).status_code == 400
-    assert person.post(finish_path, json={**signup, "password": password, "code": code}).status_code == 200
+    signup = {"receipt": receipt, "identifier": "Demo@APP-ARK.COM", "password": password}
+    for rejected in ("demo@other.test", "demo@app-ark.com.other.test", "demo@sub.app-ark.com", "123"):
+        assert person.post(finish_path, json={**signup, "identifier": rejected}).status_code == 400
+    assert person.post(finish_path, json={**signup, "receipt": "forged"}).status_code == 400
+    assert person.post(finish_path, json=signup).status_code == 200
 
     user = _db.verify_user("demo@app-ark.com", password)
     assert (user["role"], user["student_scope"], user["detail_level"], user["m1_access"]) == (
@@ -641,12 +630,35 @@ def test_booking_receipt_enrolls_verified_company_email_with_booking_only_access
     }, headers={"X-CSRF-Token": app_utils_token(person)})
     assert again.status_code == 200
     another = app.test_client()
-    assert another.post(finish_path, json={**signup, "password": password, "code": code}).status_code == 409
+    assert another.post(finish_path, json=signup).status_code == 409
     assert another.post("/api/admin/login", json={"username": "DEMO@APP-ARK.COM", "password": password}).status_code == 200
     assert "后续虚构学生" in another.get("/booking?mine=1").get_data(as_text=True)
     assert another.post(f"/api/bookings/staff/{first_booking}",
                         headers={"X-CSRF-Token": app_utils_token(another)}).status_code == 200
     assert _db.get_booking_detail(first_booking)["status"] == "cancelled"
+
+    phone_user = app.test_client()
+    phone_booking = phone_user.post("/api/booking/intake", json={
+        "student_name": "手机号预约", "advisor_name": "另一位虚构同事", "location_id": world["sh"],
+        "appointment_time": "2026-12-01T14:30:00",
+    }).json
+    phone_signup = {**signup, "receipt": phone_booking["registration_token"], "identifier": "138 0000 0000"}
+    assert phone_user.post(finish_path, json=phone_signup).status_code == 200
+    phone_account = _db.verify_user("+8613800000000", password)
+    assert [row["id"] for row in _db.staff_bookings(phone_account["id"])] == [phone_booking["booking_id"]]
+    assert "首次虚构学生" not in phone_user.get("/booking?mine=1").get_data(as_text=True)
+    assert phone_user.post("/api/admin/logout").status_code == 200
+    assert phone_user.post("/api/admin/login", json={"username": "13800000000", "password": password}).status_code == 200
+
+    duplicate = app.test_client()
+    unclaimed = duplicate.post("/api/booking/intake", json={
+        "student_name": "待认领预约", "advisor_name": "另一位虚构同事", "location_id": world["sh"],
+        "appointment_time": "2026-12-01T14:30:00",
+    }).json
+    assert duplicate.post(finish_path, json={
+        **phone_signup, "identifier": "+86 138-0000-0000", "receipt": unclaimed["registration_token"],
+    }).status_code == 409
+    assert _db.get_booking_detail(unclaimed["booking_id"])["created_by"] is None
 
 
 def app_utils_token(client):

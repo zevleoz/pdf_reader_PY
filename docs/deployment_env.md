@@ -58,12 +58,6 @@
 
 ## 预约账号注册
 
-免登录预约可直接使用。要在预约回执上开放注册，在服务的环境文件中配置
-`BOOKING_SMTP_HOST` 和 `BOOKING_SMTP_FROM`。公司邮箱默认仅接受 `@app-ark.com`，
-可用 `BOOKING_COMPANY_EMAIL_DOMAINS` 指定允许的完整域名，多个值用逗号分隔。如邮件服务需要认证，设置
-`BOOKING_SMTP_USERNAME` 和 `BOOKING_SMTP_PASSWORD`。
-默认使用 TCP 587 和 STARTTLS。若邮件服务要求隐式 TLS，设置
-`BOOKING_SMTP_TLS=implicit`，默认使用 TCP 465。可用 `BOOKING_SMTP_PORT` 覆盖端口。
-
-注册通过邮箱验证码确认，账号仅能新建预约和管理自己的预约。正常的匿名预约成功后，
-回执中的注册入口有效一小时。未配置邮件验证时，预约表单仍可使用。
+预约成功后，可在回执中选择用公司邮箱或手机号设置账号和密码。回执中的注册入口有效一小时。
+公司邮箱默认接受 `@app-ark.com`。用 `BOOKING_COMPANY_EMAIL_DOMAINS` 可指定允许的完整域名，
+多个值用逗号分隔。预约账号仅能新建预约和管理自己的预约。

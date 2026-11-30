@@ -313,16 +313,6 @@ class FeishuBindingChallenge(Base):
     attempts_left = Column(Integer, nullable=False)
 
 
-class BookingSignupChallenge(Base):
-    __tablename__ = "booking_signup_challenges"
-
-    booking_id = Column(Integer, ForeignKey("bookings.id", ondelete="CASCADE"), primary_key=True)
-    email = Column(String(100), nullable=False, index=True)
-    code_digest = Column(String(64), nullable=False)
-    requested_at = Column(DateTime, nullable=False)
-    attempts_left = Column(Integer, nullable=False)
-
-
 def init_db() -> None:
     """Create tables if they don't exist, and run migrations."""
     # 2.0 问卷子系统（Agent C）的 7 张表定义在 questionnaire_store，
@@ -4278,57 +4268,30 @@ def _unclaimed_intake(sess, booking_id, created_at):
     return None
 
 
-def _booking_email_in_use(sess, email):
-    return sess.execute(select(User.id).where(
-        (func.lower(User.username) == email) | (func.lower(User.email) == email)
-    ).limit(1)).first() is not None
-
-
-def reserve_booking_signup(booking_id, created_at, email, code_digest):
-    now = datetime.utcnow()
-    with Session(engine) as sess, sess.begin():
-        _lock_booking_location(sess, None)
-        if not _unclaimed_intake(sess, booking_id, created_at):
-            raise BookingChangeError("预约无法用于注册，请重新打开预约页。", 409)
-        challenge = BookingSignupChallenge
-        recent = sess.execute(select(challenge.booking_id).where(
-            (challenge.booking_id == booking_id) | (challenge.email == email),
-            challenge.requested_at > now - timedelta(minutes=1),
-        ).limit(1)).first()
-        if recent:
-            raise BookingChangeError("请稍候一分钟，再获取验证码。", 429)
-        if _booking_email_in_use(sess, email):
-            raise BookingChangeError("该邮箱无法用于新注册，请使用公司邮箱或登录已有账号。", 409)
-        sess.execute(delete(challenge).where(challenge.requested_at < now - timedelta(days=1)))
-        sess.merge(challenge(booking_id=booking_id, email=email, code_digest=code_digest,
-                             requested_at=now, attempts_left=5))
-
-
-def finish_booking_signup(booking_id, created_at, email, code_digest, password):
+def finish_booking_signup(booking_id, created_at, identifier, password):
     from werkzeug.security import generate_password_hash
 
+    password_hash = generate_password_hash(password)
     with Session(engine) as sess, sess.begin():
         _lock_booking_location(sess, None)
         booking = _unclaimed_intake(sess, booking_id, created_at)
         if not booking:
             raise BookingChangeError("预约无法用于注册，请登录已有账号。", 409)
-        challenge = sess.get(BookingSignupChallenge, booking_id)
-        if (not challenge or challenge.email != email or challenge.attempts_left <= 0
-                or challenge.requested_at <= datetime.utcnow() - timedelta(minutes=10)):
-            return None
-        challenge.attempts_left -= 1
-        if not compare_digest(challenge.code_digest, code_digest):
-            return None
-        if _booking_email_in_use(sess, email):
-            raise BookingChangeError("该邮箱无法用于新注册，请登录已有账号。", 409)
-        user = User(username=email, email=email, password_hash=generate_password_hash(password),
-                    role="booking", advisor_name=booking.advisor_name or None,
-                    display_name=booking.requester_name or booking.advisor_name or email,
+        login_names = [identifier]
+        if identifier.startswith("+861") and len(identifier) == 14:
+            login_names.append(identifier[3:])
+        existing = sess.execute(select(User.id).where(
+            func.lower(User.username).in_(login_names) | (func.lower(User.email) == identifier)
+        ).limit(1)).first()
+        if existing:
+            raise BookingChangeError("这个账号无法重复注册，请登录已有账号。", 409)
+        user = User(username=identifier, email=identifier if "@" in identifier else None,
+                    password_hash=password_hash, role="booking", advisor_name=booking.advisor_name or None,
+                    display_name=booking.requester_name or booking.advisor_name or identifier,
                     **_account_values_to_store("booking", None, None, None, None))
         sess.add(user)
         sess.flush()
         booking.created_by = user.id
-        sess.delete(challenge)
         return user.id
 
 

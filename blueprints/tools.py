@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import re
-import smtplib
 import os
 import secrets
 from uuid import UUID
@@ -727,7 +726,6 @@ def booking_page():
     response = make_response(render_template(template, staff=staff, edit=edit, linked=linked,
                                               back=back, bookings=bookings,
                                               initial_advisor=initial_advisor,
-                                              booking_signup_enabled=booking_signup.configured(),
                                               booking_only=staff and user["role"] == "booking",
                                               booking_returning=not family and not staff,
                                               booking_csrf=get_csrf_token() if staff else ""))
@@ -1103,7 +1101,7 @@ def _create_booking_without_login(*, intake):
         raise
     feishu_notify.notify_booking(booking_id, "created")
     result = {"ok": True, "booking_id": booking_id, "student_id": student_id}
-    if intake and not invite and booking_signup.configured():
+    if intake and not invite:
         created_at = _db.booking_signup_created_at(booking_id)
         if created_at:
             result["registration_token"] = booking_signup.grant(booking_id, created_at)
@@ -1112,11 +1110,8 @@ def _create_booking_without_login(*, intake):
     return response
 
 
-@bp.route("/api/booking/signup/code", methods=["POST"])
 @bp.route("/api/booking/signup", methods=["POST"])
 def api_booking_signup():
-    if not booking_signup.configured():
-        return _err("公司邮箱验证暂不可用。", 503)
     if is_authenticated():
         return _err("你已登录，可以直接打开我的预约。", 409)
     if not rate_check(12, scope="booking-signup"):
@@ -1127,35 +1122,19 @@ def api_booking_signup():
     receipt = booking_signup.read_grant(data.get("receipt"))
     if not receipt:
         return _err("注册链接已失效，请使用新的预约回执。", 400)
-    email = booking_signup.company_email(data.get("email"))
-    if not email:
-        return _err("请输入有效的公司邮箱。")
+    identifier = booking_signup.signup_identifier(data.get("identifier"))
+    if not identifier:
+        return _err("请输入有效的公司邮箱或手机号码。")
+    password = data.get("password")
+    if not isinstance(password, str) or not 8 <= len(password) <= 128:
+        return _err("请设置 8–128 个字符的密码。")
     booking_id, created_at = receipt
     try:
-        if request.path.endswith("/code"):
-            code = f"{secrets.randbelow(1000000):06d}"
-            _db.reserve_booking_signup(booking_id, created_at, email,
-                                       booking_signup.code_digest(booking_id, email, code))
-            booking_signup.send_code(email, code)
-            return jsonify(ok=True)
-        code = data.get("code")
-        password = data.get("password")
-        if not isinstance(code, str) or not re.fullmatch(r"[0-9]{6}", code):
-            return _err("请输入 6 位邮箱验证码。")
-        if not isinstance(password, str) or not 8 <= len(password) <= 128:
-            return _err("请设置 8–128 个字符的密码。")
-        user_id = _db.finish_booking_signup(booking_id, created_at, email,
-                                            booking_signup.code_digest(booking_id, email, code),
-                                            password)
+        user_id = _db.finish_booking_signup(booking_id, created_at, identifier, password)
     except _db.BookingChangeError as exc:
         return _err(str(exc), exc.status)
     except IntegrityError:
-        return _err("该邮箱无法用于新注册，请登录已有账号。", 409)
-    except (smtplib.SMTPException, OSError, ValueError):
-        current_app.logger.warning("Unable to send booking signup code")
-        return _err("验证码暂时无法发送，请稍后重试。", 503)
-    if user_id is None:
-        return _err("验证码不正确或已过期。")
+        return _err("这个账号无法重复注册，请登录已有账号。", 409)
     start_staff_session(_db.get_user_by_id(user_id))
     return jsonify(ok=True, next="/booking?mine=1")
 

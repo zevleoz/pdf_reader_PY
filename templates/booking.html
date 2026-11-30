@@ -115,10 +115,10 @@
         <div id="doneAdvisorRow"><dt>顾问</dt><dd id="doneAdvisor"></dd></div>
         <div id="doneNotesRow"><dt>备注</dt><dd id="doneNotes"></dd></div>
       </dl>
-      {% if booking_signup_enabled and booking_returning %}
+      {% if booking_returning %}
       <div id="signupPrompt" class="bk-signup-prompt" hidden>
         <h2>保留这次预约</h2>
-        <p>用公司邮箱创建账号，把这次预约保存到「我的预约」。</p>
+        <p>用公司邮箱或手机号创建账号，把这次预约保存到「我的预约」。</p>
         <button type="button" class="btn-cta" id="openSignup">注册预约账号</button>
       </div>
       {% endif %}
@@ -130,28 +130,21 @@
     </section>
   </main>
 
-  {% if booking_signup_enabled and booking_returning %}
+  {% if booking_returning %}
   <dialog id="signupDialog" class="bk-signup-dialog" aria-labelledby="signupTitle">
     <div class="bk-signup-heading">
       <h2 id="signupTitle">注册预约账号</h2>
       <button type="button" id="closeSignup" class="btn-soft">关闭</button>
     </div>
     <form id="signupForm">
-      <label class="bk-field">公司邮箱
-        <input id="signupEmail" class="inp" type="email" maxlength="100" autocomplete="email" required autofocus />
+      <label class="bk-field">公司邮箱或手机号
+        <input id="signupIdentifier" class="inp" type="text" maxlength="100" autocomplete="username"
+               autocapitalize="none" required autofocus />
       </label>
       <label class="bk-field">设置密码
         <input id="signupPassword" class="inp" type="password" minlength="8" maxlength="128"
                autocomplete="new-password" placeholder="至少 8 个字符" required />
       </label>
-      <div class="bk-signup-code">
-        <label class="bk-field">邮箱验证码
-          <input id="signupCode" class="inp" type="text" inputmode="numeric" pattern="[0-9]{6}"
-                 autocomplete="one-time-code" maxlength="6" required />
-        </label>
-        <button type="button" id="sendSignupCode" class="btn-soft">发送验证码</button>
-      </div>
-      <p id="signupStatus" role="status" class="bk-help" hidden></p>
       <p id="signupError" role="alert" class="bk-error" hidden></p>
       <button type="submit" class="btn-cta" id="finishSignup">创建账号</button>
     </form>
@@ -550,71 +543,53 @@
           navigator.clipboard.writeText(info).then(copied).catch(function () { window.prompt('复制以下预约信息', info); });
         } else { window.prompt('复制以下预约信息', info); }
       });
-      {% if booking_signup_enabled and booking_returning %}
+      {% if booking_returning %}
       if (signupDialog) {
         var signupForm = document.getElementById('signupForm');
-        var signupEmail = document.getElementById('signupEmail');
+        var signupIdentifier = document.getElementById('signupIdentifier');
         var signupPassword = document.getElementById('signupPassword');
-        var signupCode = document.getElementById('signupCode');
-        var sendCode = document.getElementById('sendSignupCode');
         var finishSignup = document.getElementById('finishSignup');
-        var signupStatus = document.getElementById('signupStatus');
         var signupError = document.getElementById('signupError');
 
-        function status(element, message) {
-          element.textContent = message || '';
-          element.hidden = !message;
-        }
-
-        async function signupRequest(path, fields) {
-          status(signupError, '');
-          status(signupStatus, '');
-          sendCode.disabled = finishSignup.disabled = true;
-          try {
-            var response = await fetch(path, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(Object.assign({
-                receipt: registrationToken, email: signupEmail.value.trim()
-              }, fields))
-            });
-            var result = await response.json();
-            if (!response.ok || !result.ok) {
-              status(signupError, result.error || '注册失败，请重试。');
-              return null;
-            }
-            return result;
-          } catch (error) {
-            status(signupError, '网络错误，请重试。');
-            return null;
-          } finally {
-            sendCode.disabled = finishSignup.disabled = false;
-          }
+        function signupMessage(message) {
+          signupError.textContent = message || '';
+          signupError.hidden = !message;
         }
 
         document.getElementById('openSignup').addEventListener('click', function () {
           signupForm.reset();
-          status(signupError, '');
-          status(signupStatus, '');
+          signupMessage('');
           signupDialog.showModal();
         });
         document.getElementById('closeSignup').addEventListener('click', function () {
           signupDialog.close();
         });
-        sendCode.addEventListener('click', async function () {
-          if (!signupEmail.reportValidity()) return;
-          if (await signupRequest('/api/booking/signup/code', {})) {
-            status(signupStatus, '验证码已发送到你的公司邮箱。');
-            signupCode.focus();
-          }
-        });
         signupForm.addEventListener('submit', async function (event) {
           event.preventDefault();
           if (finishSignup.disabled) return;
-          var result = await signupRequest('/api/booking/signup', {
-            code: signupCode.value.trim(), password: signupPassword.value
-          });
-          if (result) window.location.assign('/booking?mine=1');
+          signupMessage('');
+          finishSignup.disabled = true;
+          try {
+            var response = await fetch('/api/booking/signup', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                receipt: registrationToken,
+                identifier: signupIdentifier.value.trim(),
+                password: signupPassword.value
+              })
+            });
+            var result = await response.json();
+            if (response.ok && result.ok) {
+              window.location.assign('/booking?mine=1');
+              return;
+            }
+            signupMessage(result.error || '注册失败，请重试。');
+          } catch (error) {
+            signupMessage('网络错误，请重试。');
+          } finally {
+            finishSignup.disabled = false;
+          }
         });
       }
 
