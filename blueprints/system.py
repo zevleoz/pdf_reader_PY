@@ -48,13 +48,14 @@ _M1_ADMIN_USER_FIELDS = ("id", "username", "display_name", "role", "m1_access", 
 def api_docs():
     """公开 API 文档页面（无需登录）。"""
     return render_template("api_docs.html")
+
+
 @bp.route("/system/users")
 @role_required('admin', 'advisor')
 def system_users_page():
     if not (_is_full_admin() or _is_m1_manager()):
         abort(403)
-    return render_template("users.html", nav_active="system.users",
-                           limited=not _is_full_admin())
+    return redirect("/app/users")
 
 
 @bp.route("/system/settings")

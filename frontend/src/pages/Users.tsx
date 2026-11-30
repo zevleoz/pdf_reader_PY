@@ -30,7 +30,15 @@ type ListState =
 type DialogState =
   | { kind: "password"; user: UserRow }
   | { kind: "advisor"; user: UserRow }
+  | { kind: "feishu"; user: UserRow }
   | { kind: "delete"; user: UserRow };
+
+const DIALOG_COPY = {
+  password: { title: "重置密码", action: "重置密码" },
+  advisor: { title: "绑定顾问", action: "保存" },
+  feishu: { title: "飞书预约通知", action: "保存" },
+  delete: { title: "删除用户", action: "确认删除" },
+};
 
 type MutationResult = { ok: true } | { ok: false; error: string };
 
@@ -159,8 +167,9 @@ export default function Users() {
   async function createUser(payload: CreatePayload): Promise<string | null> {
     setCreating(true);
     try {
-      const data = await postJSON<{ ok: boolean; error?: string }>("/api/users", payload);
+      const data = await postJSON<{ ok: boolean; error?: string; warning?: string }>("/api/users", payload);
       if (!data.ok) return data.error || "创建失败";
+      setNotice(data.warning ? { kind: "error", text: data.warning } : null);
       await loadList();
       return null;
     } catch (error) {
@@ -249,7 +258,11 @@ export default function Users() {
   function openDialog(next: DialogState) {
     setDialog(next);
     setDialogError("");
-    setDialogValue(next.kind === "advisor" ? next.user.advisor_name || "" : "");
+    if (next.kind === "feishu") {
+      setDialogValue(next.user.feishu_email || next.user.feishu_open_id || "");
+    } else {
+      setDialogValue(next.kind === "advisor" ? next.user.advisor_name || "" : "");
+    }
   }
 
   function closeDialog() {
@@ -282,6 +295,24 @@ export default function Users() {
           return;
         }
         setNotice({ kind: "ok", text: "已删除" });
+      } else if (current.kind === "feishu") {
+        try {
+          const data = await postJSON<{ ok: boolean; bound?: boolean; error?: string; warning?: string }>(
+            `/api/users/${current.user.id}/feishu`,
+            { identifier: dialogValue.trim() },
+          );
+          if (!data.ok) {
+            setDialogError(data.error || "飞书通知设置失败");
+            return;
+          }
+          setNotice({
+            kind: data.warning ? "error" : "ok",
+            text: data.warning || (data.bound ? "飞书通知已绑定" : "飞书通知已解绑"),
+          });
+        } catch (error) {
+          setDialogError(errorText(error, "飞书通知设置失败"));
+          return;
+        }
       } else {
         const payload = current.kind === "password" ? { password: dialogValue } : { advisor_name: dialogValue.trim() };
         const result = await sendPut(current.user.id, payload);
@@ -313,20 +344,11 @@ export default function Users() {
     sub = "无法确认登录身份。";
   }
 
-  const dialogTitle = dialog ? (dialog.kind === "password" ? "重置密码" : dialog.kind === "advisor" ? "绑定顾问" : "删除用户") : "";
-  const dialogAction = dialog ? (dialog.kind === "password" ? "重置密码" : dialog.kind === "advisor" ? "保存" : "确认删除") : "";
+  const dialogCopy = dialog ? DIALOG_COPY[dialog.kind] : null;
 
   return (
     <div>
-      <PageHeader
-        title="用户管理"
-        sub={sub}
-        actions={
-          <a href="/system/users" className="text-xs text-mute hover:underline">
-            旧版用户管理
-          </a>
-        }
-      />
+      <PageHeader title="用户管理" sub={sub} />
 
       {identity.status === "loading" ? <LoadingPanel /> : null}
 
@@ -425,6 +447,7 @@ export default function Users() {
                 onToggleActive={toggleActive}
                 onResetPassword={(user) => openDialog({ kind: "password", user })}
                 onEditAdvisor={(user) => openDialog({ kind: "advisor", user })}
+                onEditFeishu={(user) => openDialog({ kind: "feishu", user })}
                 onDelete={(user) => openDialog({ kind: "delete", user })}
               />
             )}
@@ -440,7 +463,7 @@ export default function Users() {
       >
         <DialogContent className="max-h-[calc(100vh-2rem)] w-[calc(100vw-2rem)] max-w-md overflow-y-auto sm:rounded-none">
           <DialogHeader>
-            <DialogTitle>{dialogTitle}</DialogTitle>
+            <DialogTitle>{dialogCopy?.title}</DialogTitle>
           </DialogHeader>
 
           {dialog?.kind === "delete" ? (
@@ -468,14 +491,17 @@ export default function Users() {
             </div>
           ) : null}
 
-          {dialog?.kind === "advisor" ? (
+          {dialog?.kind === "advisor" || dialog?.kind === "feishu" ? (
             <div className="grid gap-1.5">
-              <Label htmlFor="ud-value">顾问姓名</Label>
+              <Label htmlFor="ud-value">{dialog.kind === "feishu" ? "接收账号" : "顾问姓名"}</Label>
               <Input
                 id="ud-value"
                 value={dialogValue}
                 autoComplete="off"
+                autoCapitalize={dialog.kind === "feishu" ? "none" : undefined}
                 autoFocus
+                disabled={dialogBusy}
+                aria-describedby="ud-help"
                 onChange={(event) => setDialogValue(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") {
@@ -484,7 +510,11 @@ export default function Users() {
                   }
                 }}
               />
-              <p className="text-xs text-mute">用于数据隔离。取消不会发送请求。</p>
+              <p id="ud-help" className="text-xs text-mute">
+                {dialog.kind === "feishu"
+                  ? `为「${dialog.user.display_name || dialog.user.username}」设置接收预约通知的企业飞书邮箱，也可输入以 ou_ 开头的 open_id。留空并保存可解绑。`
+                  : "用于数据隔离。取消不会发送请求。"}
+              </p>
             </div>
           ) : null}
 
@@ -499,7 +529,7 @@ export default function Users() {
               取消
             </Button>
             <Button disabled={dialogBusy || (dialog?.kind === "password" && !dialogValue)} onClick={() => void confirmDialog()}>
-              {dialogBusy ? "处理中…" : dialogAction}
+              {dialogBusy ? "处理中…" : dialogCopy?.action}
             </Button>
           </DialogFooter>
         </DialogContent>

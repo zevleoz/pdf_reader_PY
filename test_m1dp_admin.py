@@ -215,13 +215,13 @@ def test_user_api_plain_advisor_refused(client, m1db):
     assert client.get("/api/users").status_code == 403
 
 
-def test_user_page_as_m1_admin_is_limited(client, m1db):
+def test_user_page_bookmark_redirects_for_m1_admin_and_full_admin(client, m1db):
     _session(client, m1db.alice_id, "advisor", "Alice", m1_admin=1)
-    page = client.get("/system/users").get_data(as_text=True)
-    assert "LIMITED = true" in page and 'id="createMsg"' not in page
+    page = client.get("/system/users")
+    assert page.status_code == 302 and page.headers["Location"] == "/app/users"
     _session(client, m1db.admin_id, "admin")
-    page = client.get("/system/users").get_data(as_text=True)
-    assert "LIMITED = false" in page and 'id="createMsg"' in page and "心有灵析管理" in page
+    page = client.get("/system/users")
+    assert page.status_code == 302 and page.headers["Location"] == "/app/users"
 
 
 def test_user_api_as_admin_sets_m1_admin(client, m1db):
@@ -249,31 +249,21 @@ def test_lists_default_to_all_for_managers(client, m1db):
         _session(client, m1db.alice_id, "advisor", "Alice", m1_admin=1)
         page = client.get("/m1/%s" % kind).get_data(as_text=True)
         assert 'data-default-who="all"' in page
-        assert 'href="/system/users"' in page
+        assert 'href="/app/users"' in page
         _session(client, m1db.admin_id, "admin")
         assert 'data-default-who="all"' in client.get("/m1/%s" % kind).get_data(as_text=True)
 
 
 # ---------------------------------------------------------------------------
-# DP9-b：受限用户页脚本 / 列表「全部」默认
+# 受限用户接口 / 列表「全部」默认
 # ---------------------------------------------------------------------------
-def test_limited_user_page_has_no_create_form_and_guarded_script(client, m1db):
-    import re
+def test_limited_user_api_excludes_and_protects_feishu_settings(client, m1db):
     _session(client, m1db.alice_id, "advisor", "Alice", m1_admin=1)
-    page = client.get("/system/users").get_data(as_text=True)
-    form_ids = ("nu", "np", "nr", "na", "nd", "nsc", "ndl", "nm1", "naField", "createMsg")
-    for fid in form_ids:
-        assert 'id="%s"' % fid not in page
-    # 脚本中每个读取表单字段的函数，开头都有「表单不存在则返回」的守卫
-    for fn in ("onRoleChange", "syncAdvisorField", "createUser"):
-        body = re.search(r"function %s\(\) \{\n(.*?)\n" % fn, page).group(1)
-        assert "if (!document.getElementById(" in body and "return" in body, fn
-    assert "if (!LIMITED) onRoleChange();" in page
-    assert "if (!el) return;" in page  # setMsg 容忍缺失节点
-    # 页面启动只读 /api/admin/check 和 /api/users（其余为点击后的写入 / 退出）
-    startup = page.split("(async function () {")[1]
-    assert "loadMe()" in startup and "loadUsers()" in startup
-    assert "fetch(" not in startup
+    users = client.get("/api/users").get_json()
+    assert users["limited"] and users["users"]
+    assert all("feishu_email" not in user and "feishu_open_id" not in user for user in users["users"])
+    assert client.post(f"/api/users/{m1db.bob_id}/feishu", json={"identifier": ""}).status_code == 403
+    assert client.post("/api/users", json={}).status_code == 403
 
 
 def test_lists_who_saved_only_on_click_with_new_key():
