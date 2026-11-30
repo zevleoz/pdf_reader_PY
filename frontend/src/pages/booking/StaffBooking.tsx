@@ -75,6 +75,8 @@ export default function StaffBooking() {
   const [receipt, setReceipt] = React.useState<StaffReceipt | null>(null);
   const [copy, setCopy] = React.useState("");
   const title = React.useRef<HTMLHeadingElement>(null);
+  const studentInput = React.useRef<HTMLInputElement>(null);
+  const selectedStudent = React.useRef<HTMLDivElement>(null);
   const submitBooking = useStaffBooking();
 
   React.useEffect(() => {
@@ -109,6 +111,7 @@ export default function StaffBooking() {
     const q = query.trim();
     if (front || newStudent || !q || picked) {
       setSearching(false);
+      setSearchError("");
       setHits([]);
       return;
     }
@@ -177,11 +180,30 @@ export default function StaffBooking() {
   function reset() {
     setReceipt(null);
     setName("");
-    setQuery(studentCode);
+    setQuery("");
     setPicked(null);
     selectTime("");
     setCopy("");
-    requestAnimationFrame(() => title.current?.focus());
+    requestAnimationFrame(() => studentInput.current?.focus());
+  }
+
+  function editStudent() {
+    setPicked(null);
+    setQuery("");
+    requestAnimationFrame(() => studentInput.current?.focus());
+  }
+
+  function chooseStudent(student: StudentHit) {
+    setPicked(student);
+    requestAnimationFrame(() => selectedStudent.current?.focus());
+  }
+
+  function chooseSearchResult(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    const exact = hits.find((hit) => hit.student_code.toLowerCase() === query.trim().toLowerCase());
+    const candidate = exact ?? (hits.length === 1 ? hits[0] : null);
+    if (candidate && !searching) chooseStudent(candidate);
   }
 
   const dates: string[] = [];
@@ -223,16 +245,15 @@ export default function StaffBooking() {
           </section>
         ) : (
           <>
-            <header className="bk-hero">
+            <header className="bk-hero staff-hero">
               {back && <a className="staff-booking-back" href={back}>返回{front ? "今日预约" : origin === "student" ? "学生档案" : "预约日历"}</a>}
               <h1 ref={title} tabIndex={-1}>预约 Y4 测评</h1>
-              <p>为学生选择到访校区和时间。确认后可复制预约信息给家长。</p>
             </header>
             {pageError ? <p className="bk-error" role="alert">{pageError}</p> : !options ? <p role="status">正在载入预约…</p>
               : !options.locations.length ? <p className="bk-error" role="alert">当前账号没有可预约的办公室，请联系管理员。</p>
               : (
                 <form className="staff-booking-grid" onSubmit={(event) => void confirm(event)}>
-                  <div className="bk-sheet">
+                  <div className="bk-sheet staff-schedule">
                     <fieldset disabled={busy}>
                       <legend className="details-title booking-dates-title">{front && options.locations.length === 1 ? "到访校区" : "选择校区"}</legend>
                       {front && options.locations.length === 1 ? <div className="bk-pinned-line"><strong>{officeName}</strong></div> : (
@@ -251,7 +272,7 @@ export default function StaffBooking() {
                         {dates.slice(weekStart, weekStart + 7).map((value) => <button type="button" key={value}
                           className={"bk-dcell" + (value === day ? " is-on" : "")}
                           aria-label={md(value) + " " + wdOf(value)} aria-pressed={value === day} onClick={() => selectDay(value)}>
-                          <small>{value === options.today ? "今天" : wdOf(value)}</small><strong>{parseDay(value).getDate()}</strong>
+                          <small>{value === options.today ? "今天" : value === dates[1] ? "明天" : wdOf(value)}</small><strong>{parseDay(value).getDate()}</strong>
                         </button>)}
                       </div>
                       {month && <CalendarMonth month={month} months={months} dates={dates} day={day}
@@ -276,49 +297,62 @@ export default function StaffBooking() {
                                   className={"bk-tbtn" + (slot.time_slot === time ? " is-on" : "")}
                                   aria-label={slot.is_available ? slot.time_slot : slot.time_slot + "，" + reason}
                                   title={slot.is_available ? undefined : reason} aria-pressed={slot.time_slot === time}
-                                  disabled={!slot.is_available} onClick={() => selectTime(slot.time_slot)}>{slot.time_slot}</button>;
+                                  disabled={!slot.is_available} onClick={() => selectTime(slot.time_slot)}>
+                                  {slot.time_slot}{!slot.is_available && <small aria-hidden="true">{reason}</small>}
+                                </button>;
                               })}
                             </div>
                           </div>;
                         })}
                       </div>
                     </fieldset>
+                  </div>
+                  <div className="staff-booking-review">
                     <fieldset className="staff-student" disabled={busy}>
                       <legend className="details-title booking-dates-title">学生信息</legend>
-                      {!front && <div className="staff-booking-actions">
+                      {!front && !picked && <div className="staff-booking-actions">
                         <label><input type="radio" name="student-kind" checked={!newStudent} onChange={() => setNewStudent(false)} /> 已有学生</label>
                         <label><input type="radio" name="student-kind" checked={newStudent} onChange={() => setNewStudent(true)} /> 新学生</label>
                       </div>}
                       {newStudent ? <>
-                        <label className="bk-field">学生姓名<input className="inp" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} required /></label>
+                        <label className="bk-field">学生姓名
+                          <input className="inp" ref={studentInput} value={name} onChange={(e) => setName(e.target.value)} maxLength={100} required />
+                        </label>
                         {front && <p className="bk-help">已有档案的学生，由导师从学生档案发起预约。</p>}
-                      </> : <>
-                        <label className="bk-field">姓名或学生编号<input className="inp" autoComplete="off" value={picked ? picked.name : query}
-                          onChange={(e) => { setPicked(null); setQuery(e.target.value); }} /></label>
-                        {picked && <p className="bk-help">已选 {picked.name} · {picked.student_code}{picked.school ? " · " + picked.school : ""}</p>}
+                      </> : picked ? (
+                        <div className="staff-selected-student" ref={selectedStudent} tabIndex={-1}>
+                          <div><strong>{picked.name}</strong><p>{picked.student_code}{picked.school ? " · " + picked.school : ""}</p></div>
+                          <button className="staff-link" type="button" onClick={editStudent}>更换学生</button>
+                        </div>
+                      ) : <>
+                        <label className="bk-field">姓名或学生编号
+                          <input className="inp" ref={studentInput} autoComplete="off" value={query}
+                            onChange={(e) => { setHits([]); setQuery(e.target.value); }} onKeyDown={chooseSearchResult} />
+                        </label>
                         {searching && <p className="bk-help" role="status">正在查找学生…</p>}
                         {searchError && <p className="bk-error" role="alert">{searchError}</p>}
-                        {hits.map((hit) => <button type="button" className="btn-soft staff-hit" key={hit.student_code} onClick={() => setPicked(hit)}>
-                          {hit.name} · {hit.student_code}{hit.school ? " · " + hit.school : ""}
-                        </button>)}
-                        {!picked && query.trim() && !searching && !searchError && !hits.length && <p className="bk-help">未找到可预约的学生。请核对编号，或选择「新学生」。</p>}
+                        {hits.length > 0 && <ul className="staff-search-results" aria-label="匹配学生">
+                          {hits.map((hit) => <li key={hit.student_code}>
+                            <button type="button" className="staff-hit" onClick={() => chooseStudent(hit)}>
+                              <strong>{hit.name}</strong><small>{hit.student_code}{hit.school ? " · " + hit.school : ""}</small>
+                            </button>
+                          </li>)}
+                        </ul>}
+                        {query.trim() && !searching && !searchError && !hits.length && <p className="bk-help">未找到可预约的学生。请核对编号，或选择「新学生」。</p>}
                       </>}
                     </fieldset>
+                    <section className="ticket staff-ticket" aria-labelledby="staff-summary-heading">
+                      <h2 className="ticket-head" id="staff-summary-heading">本次预约</h2>
+                      <dl>
+                        <dt>到访校区</dt><dd>{officeName || "待选择"}</dd>
+                        <dt>日期</dt><dd>{day ? md(day) + " " + wdOf(day) : "待选择"}</dd>
+                        <dt>时段</dt><dd>{time || "待选择"}</dd>
+                      </dl>
+                      {error && <p className="bk-error" role="alert">{error}</p>}
+                      <button className="btn-cta" disabled={!canSubmit}>{busy ? "正在确认…" : "确认预约"}</button>
+                      <p className="bk-help">北京时间（UTC+8）</p>
+                    </section>
                   </div>
-                  <aside className="ticket staff-ticket" aria-label="本次预约">
-                    <div className="ticket-head">本次预约 <span>Y4</span></div>
-                    <div className="ticket-date"><b>{day ? parseDay(day).getDate() : "—"}</b>
-                      <span>{day ? (parseDay(day).getMonth() + 1) + "月 · " + wdOf(day) : "选择日期"}</span>
-                    </div>
-                    <dl>
-                      <dt>到访校区</dt><dd>{officeName || "待选择"}</dd>
-                      <dt>时段</dt><dd>{time || "待选择"}</dd>
-                      <dt>学生</dt><dd>{studentName || "待填写"}</dd>
-                    </dl>
-                    {error && <p className="bk-error" role="alert">{error}</p>}
-                    <button className="btn-cta" disabled={!canSubmit}>{busy ? "正在确认…" : "确认预约"}</button>
-                    <p className="bk-help">预约时间为北京时间（UTC+8）</p>
-                  </aside>
                 </form>
               )}
           </>
