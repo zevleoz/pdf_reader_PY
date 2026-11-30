@@ -13,7 +13,7 @@ from itsdangerous import BadData, URLSafeTimedSerializer
 
 
 def _domains() -> set[str]:
-    return {value.strip().lower() for value in os.environ.get("BOOKING_COMPANY_EMAIL_DOMAINS", "").split(",")
+    return {value.strip().lower() for value in os.environ.get("BOOKING_COMPANY_EMAIL_DOMAINS", "app-ark.com").split(",")
             if value.strip()}
 
 

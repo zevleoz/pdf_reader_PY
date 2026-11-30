@@ -592,7 +592,7 @@ def test_booking_receipt_enrolls_verified_company_email_with_booking_only_access
     app = world["app"]
     app.register_blueprint(app_shell.bp)
     app.register_blueprint(auth.bp)
-    monkeypatch.setenv("BOOKING_COMPANY_EMAIL_DOMAINS", "company.test")
+    monkeypatch.delenv("BOOKING_COMPANY_EMAIL_DOMAINS", raising=False)
     monkeypatch.setenv("BOOKING_SMTP_HOST", "smtp.company.test")
     monkeypatch.setenv("BOOKING_SMTP_FROM", "bookings@company.test")
     monkeypatch.setattr(tools_bp, "_booking_now", lambda: datetime(2026, 11, 30, 8))
@@ -608,18 +608,19 @@ def test_booking_receipt_enrolls_verified_company_email_with_booking_only_access
     first_booking = response.json["booking_id"]
     send_path = "/api/booking/signup/code"
     finish_path = "/api/booking/signup"
-    signup = {"receipt": receipt, "email": "Demo@COMPANY.TEST"}
-    assert person.post(send_path, json={**signup, "email": "demo@other.test"}).status_code == 400
+    signup = {"receipt": receipt, "email": "Demo@APP-ARK.COM"}
+    for rejected in ("demo@other.test", "demo@app-ark.com.other.test", "demo@sub.app-ark.com"):
+        assert person.post(send_path, json={**signup, "email": rejected}).status_code == 400
     assert person.post(send_path, json={**signup, "receipt": "forged"}).status_code == 400
     assert person.post(send_path, json=signup).status_code == 200
     assert person.post(send_path, json=signup).status_code == 429
-    code = deliveries["demo@company.test"]
+    code = deliveries["demo@app-ark.com"]
     password = "my test booking password"
     wrong = "000000" if code != "000000" else "000001"
     assert person.post(finish_path, json={**signup, "password": password, "code": wrong}).status_code == 400
     assert person.post(finish_path, json={**signup, "password": password, "code": code}).status_code == 200
 
-    user = _db.verify_user("demo@company.test", password)
+    user = _db.verify_user("demo@app-ark.com", password)
     assert (user["role"], user["student_scope"], user["detail_level"], user["m1_access"]) == (
         "booking", "none", "summary", 0,
     )
@@ -641,7 +642,7 @@ def test_booking_receipt_enrolls_verified_company_email_with_booking_only_access
     assert again.status_code == 200
     another = app.test_client()
     assert another.post(finish_path, json={**signup, "password": password, "code": code}).status_code == 409
-    assert another.post("/api/admin/login", json={"username": "DEMO@COMPANY.TEST", "password": password}).status_code == 200
+    assert another.post("/api/admin/login", json={"username": "DEMO@APP-ARK.COM", "password": password}).status_code == 200
     assert "后续虚构学生" in another.get("/booking?mine=1").get_data(as_text=True)
     assert another.post(f"/api/bookings/staff/{first_booking}",
                         headers={"X-CSRF-Token": app_utils_token(another)}).status_code == 200
