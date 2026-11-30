@@ -708,7 +708,8 @@ def booking_page():
             student = _db.get_student_by_code(code)
             scope = None if user["role"] == "admin" else _advisor_scope()
             if student and (scope is None or student.get("advisor_name") == scope):
-                linked = {"code": code, "name": student["name"]}
+                linked = {"code": code, "name": student["name"],
+                          "single_parent": _booking_single_parent(student.get("single_parent")) == "true"}
                 if request.args.get("from") == "student":
                     back = url_for("app_shell.app_page", rest="students/" + code)
         if user["role"] == "front":
@@ -998,6 +999,10 @@ def api_booking_invite():
                     "source_label": _source_label(_clean_source(data.get("source"), "parent"))})
 
 
+def _booking_single_parent(value):
+    return "true" if value in (True, "true", "1", 1, "on") else "false"
+
+
 @bp.route("/api/booking", methods=["POST"])
 def api_booking():
     return _create_booking_without_login(intake=False)
@@ -1064,16 +1069,15 @@ def _create_booking_without_login(*, intake):
         return bad
     school = data.get("school") or ""
     notes = data.get("notes") or ""
-    if not isinstance(school, str) or not isinstance(notes, str):
+    if not isinstance(school, str) or not isinstance(notes, str) or (intake and len(notes) > 2000):
         return _err("学校或备注格式错误")
-    sp = data.get("single_parent", "false")
     try:
         student_id, booking_id = _db.create_booking_with_student(
         student_name=name,
         appointment_time=appt_time,
         advisor_name=advisor_name,
         school=school.strip(),
-        single_parent="true" if sp in (True, "true", "1", 1, "on") else "false",
+        single_parent=_booking_single_parent(data.get("single_parent")),
         notes=notes,
         location_id=loc_id,
         match_existing=False,
@@ -1312,15 +1316,16 @@ def api_booking_staff():
     if ((school is not None and (not isinstance(school, str) or len(school) > 200))
             or not isinstance(notes, str) or len(notes) > 2000):
         return _err("学校或备注格式错误")
+    family_status = data.get("single_parent", student.get("single_parent") if student else None)
     shared = dict(appointment_time=appt_time, location_id=loc_id, capacity=SLOT_CAPACITY,
                   source=source, requester_name=advisor or requester or user.get("display_name") or "",
-                  created_by=created_by, staff_request_id=request_id, notes=notes.strip())
+                  created_by=created_by, staff_request_id=request_id, notes=notes.strip(),
+                  single_parent=_booking_single_parent(family_status))
     try:
         if student:
             booking_id = _db.add_booking(
                 student_name=student["name"], advisor_name=advisor or student.get("advisor_name") or "",
                 school=school.strip() if school is not None else student.get("school") or "",
-                single_parent=student.get("single_parent") or "false",
                 student_id=student["id"], **shared)
         else:
             _, booking_id = _db.create_booking_with_student(

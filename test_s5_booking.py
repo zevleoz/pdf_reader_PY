@@ -228,10 +228,14 @@ def test_staff_booking_links_existing_student(app, admin, world):
 def test_staff_booking_new_name_and_rules(app, admin, world):
     sh = _loc(SH)
     ok = admin.post("/api/bookings/staff", json={"location_id": sh, "appointment_time": _iso(_tomorrow()),
-                                                  "new_name": "新同学"})
+                                                  "new_name": "新同学", "single_parent": True,
+                                                  "notes": "虚构测评备注"})
     assert ok.status_code == 200
     with Session(world) as sess:
-        assert sess.execute(select(_db.Student).where(_db.Student.name == "新同学")).first()
+        student = sess.scalars(select(_db.Student).where(_db.Student.name == "新同学")).one()
+        booking = sess.get(_db.Booking, ok.json["booking_id"])
+        assert student.single_parent == booking.single_parent == "true"
+        assert booking.notes == "虚构测评备注"
     far = date.today() + timedelta(days=30)
     assert admin.post("/api/bookings/staff", json={"location_id": sh, "appointment_time": _iso(far),
                                                     "new_name": "x"}).status_code == 400

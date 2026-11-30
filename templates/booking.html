@@ -74,15 +74,21 @@
 
             <label class="bk-field" for="fAdvisor"><span>顾问姓名 *</span>
               <input class="inp" type="text" id="fAdvisor" name="advisor" maxlength="100"
-                     placeholder="请输入经办人的姓名" value="{{ edit.advisor_name if edit else initial_advisor }}"
+                     placeholder="请输入你的名字" value="{{ edit.advisor_name if edit else initial_advisor }}"
                      {% if edit %}readonly{% else %}required{% endif %} />
             </label>
           </div>
-          {% if edit %}
-          <label class="bk-field">备注（选填）
-            <textarea class="inp" id="fNotes" rows="2" maxlength="2000">{{ edit.notes }}</textarea>
+          {% if not edit %}
+          <label class="bk-check" for="fSingleParent">
+            <input type="checkbox" id="fSingleParent" name="single_parent"
+                   {% if linked and linked.single_parent %}checked{% endif %} />
+            <span>单亲家庭</span>
           </label>
           {% endif %}
+          <label class="bk-field" for="fNotes">备注（选填）
+            <textarea class="inp" id="fNotes" name="notes" rows="2" maxlength="2000"
+                      placeholder="请填入任何对测评有用的额外信息">{{ edit.notes if edit else "" }}</textarea>
+          </label>
 
           <aside class="ticket" aria-label="预约摘要">
             <div class="ticket-head">本次预约 <span>Y4</span></div>
@@ -132,6 +138,7 @@
       var nameEl = document.getElementById('fName');
       var advisorEl = document.getElementById('fAdvisor');
       var notesEl = document.getElementById('fNotes');
+      var singleParentEl = document.getElementById('fSingleParent');
       var summaryEl = document.getElementById('fSummary');
       var goBtn = document.getElementById('fGo');
       var initialGoText = goBtn.textContent;
@@ -376,6 +383,8 @@
         S.done = null; S.time = null; S.busy = false;
         submission = null; linkedCode = '';
         nameEl.readOnly = false; nameEl.value = '';
+        notesEl.value = '';
+        if (singleParentEl) singleParentEl.checked = false;
         goBtn.disabled = false; goBtn.textContent = initialGoText;
         formView.hidden = false; doneView.hidden = true; clearError();
         window.scrollTo(0, 0);
@@ -403,13 +412,14 @@
         if (!edit && !advisor) { setError('请填写顾问姓名。'); advisorEl.focus(); return; }
         clearError();
         S.busy = true; goBtn.disabled = true; goBtn.textContent = '提交中…';
-        var notes = notesEl ? notesEl.value.trim() : '';
+        var notes = notesEl.value.trim();
         var booked = { loc: officeName(), date: S.date, time: S.time, name: name, advisor: advisor, notes: notes };
         var body = {
           student_name: name,
           location_id: S.locId,
           appointment_time: S.date + 'T' + S.time + ':00',
           advisor_name: advisor,
+          single_parent: Boolean(singleParentEl && singleParentEl.checked),
           notes: notes,
           invite: S.invite
         };
@@ -490,7 +500,7 @@
       document.getElementById('againBtn').addEventListener('click', backToForm);
       document.getElementById('copyBtn').addEventListener('click', function () {
         var d = S.done;
-        var info = [human(d.date), d.time, d.loc, d.name, d.advisor, d.notes].filter(Boolean).join(' · ');
+        var info = [human(d.date), d.time, d.loc, d.name, d.advisor].filter(Boolean).join(' · ');
         var btn = this;
         function copied() { btn.textContent = '已复制'; window.setTimeout(function () { btn.textContent = '复制预约信息'; }, 1800); }
         if (navigator.clipboard && navigator.clipboard.writeText) {

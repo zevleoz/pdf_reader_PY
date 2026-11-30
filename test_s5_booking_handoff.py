@@ -564,7 +564,8 @@ def test_no_login_intake_records_the_entered_advisor_without_granting_account_ac
     anonymous = world["app"].test_client()
     endpoint = "/api/booking/intake"
     form = {"student_name": "虚构学员", "location_id": world["sh"],
-            "appointment_time": "2026-12-01T13:00:00", "advisor_name": " 李顾问 "}
+            "appointment_time": "2026-12-01T13:00:00", "advisor_name": " 李顾问 ",
+            "single_parent": True, "notes": "虚构测评备注"}
     assert anonymous.post(endpoint, json={**form, "advisor_name": " "}).status_code == 400
     assert anonymous.post(endpoint, json={**form, "location_id": None}).status_code == 400
     assert anonymous.post(endpoint, json={**form, "appointment_time": "2026-11-30T13:00:00"}).status_code == 400
@@ -574,7 +575,11 @@ def test_no_login_intake_records_the_entered_advisor_without_granting_account_ac
     booking = _db.get_booking_detail(booking_id)
     assert booking["advisor_name"] == booking["requester_name"] == "李顾问"
     assert booking["source"] == "internal" and booking["created_by"] is None
-    assert _db.get_student(response.json["student_id"])["advisor_name"] == "李顾问"
+    student = _db.get_student(response.json["student_id"])
+    assert student["advisor_name"] == "李顾问"
+    assert _db.get_student_by_code(student["student_code"])["single_parent"] == "true"
+    saved = _db.get_bookings()[0]
+    assert saved["single_parent"] == "true" and saved["notes"] == "虚构测评备注"
     assert events == [(booking_id, "created")]
     assert anonymous.post(f"/api/bookings/staff/{booking_id}").status_code == 401
     assert _db.staff_bookings(world["advisor"]) == []

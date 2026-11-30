@@ -15,6 +15,9 @@
 .bk-daylabel { margin: -6px 0 12px; }
 .bk-field { display: grid; gap: 7px; color: var(--ink-2); font-size: 13px; }
 .bk-two, .bk-sheet { min-width: 0; }
+.bk-check { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-block: -7px; cursor: pointer; }
+.bk-check input { width: 16px; height: 16px; margin: 0; accent-color: var(--brand-deep); }
+.bk-check input:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
 .bk-sheet textarea { resize: vertical; }
 .bk-error { color: var(--err); margin: 0; }
 .bk-submit { flex-wrap: wrap; padding-top: 12px; border-top: 1px solid var(--hair); }
