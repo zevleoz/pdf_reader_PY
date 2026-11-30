@@ -612,7 +612,9 @@ def api_six_am_pdf_status(code):
         item = _six_am_pdf_item(st, r)
         item["report_date"] = dates.get(r.get("report_id"))
         items.append(item)
-    return jsonify({"ok": True, "items": items})
+    response = jsonify({"ok": True, "items": items})
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @bp.route("/students/<code>/api/six-am/<int:profile_id>/pdf", methods=["POST"])
@@ -666,6 +668,7 @@ def api_six_am_pdf_file(code, profile_id):
                   as_attachment=download, download_name=name)
     disp = "attachment" if download else "inline"
     r.headers["Content-Disposition"] = "%s; filename*=UTF-8''%s" % (disp, quote(name))
+    r.headers["Cache-Control"] = "no-store"
     return r
 
 

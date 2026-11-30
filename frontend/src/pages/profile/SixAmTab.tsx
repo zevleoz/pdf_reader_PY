@@ -23,6 +23,7 @@ import {
   type SixAmReview,
   type SixAmView,
 } from "./common";
+import SixAmPdfActions, { sixAmPdfState, useSixAmPdfs } from "./SixAmPdfActions";
 import { loadMindmap, mindmapHTML } from "./sixamShim";
 import "./sixam.css";
 
@@ -514,6 +515,7 @@ function StudentView({ reportId, model, writable, onChanged }: {
 
   return (
     <div>
+      <ProfilePdf profileId={view.profile_id} version={view.version} />
       {view.legacy ? null : (
         <div className="mb-3 flex flex-wrap items-center gap-2" role="group" aria-label="维度">
           {dimIds(view).map((id) => (
@@ -610,6 +612,27 @@ function StudentView({ reportId, model, writable, onChanged }: {
   );
 }
 
+function ProfilePdf({ profileId, version }: { profileId: number; version: number }) {
+  const pdfs = useSixAmPdfs();
+  const item = pdfs.data?.items.find((row) => row.profile_id === profileId);
+
+  return (
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-line py-2">
+      <div className="text-sm">
+        <b className="font-semibold">6 AM 报告 · v{version}</b>
+        <span className="ml-2 text-mute" role="status">
+          {item ? sixAmPdfState(item) : pdfs.status === "error" ? "读取失败" :
+            pdfs.status === "ready" ? "暂无可导出的档案" : "读取中…"}
+        </span>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {item ? <SixAmPdfActions key={item.profile_id} item={item} /> : null}
+        {pdfs.status === "error" ? <Button variant="outline" size="sm" onClick={pdfs.reload}>重试</Button> : null}
+      </div>
+    </div>
+  );
+}
+
 export default function SixAmTab() {
   const { data, cache, refreshProgress, refreshPage, notify, setTab } = useProfile();
   const sa = useSixAm();
@@ -626,7 +649,7 @@ export default function SixAmTab() {
       setGenBusy(true);
       try {
         await postJSON("/api/reports/" + rid + "/six-am/generate");
-        cache.invalidate("sixam-model", "sixam-profiles", "sixam-reviews");
+        cache.invalidate("sixam-model", "sixam-profiles", "sixam-reviews", "sixpdf");
         await refreshPage();
         void refreshProgress();
       } catch (e) {
@@ -680,6 +703,7 @@ export default function SixAmTab() {
 
   // 写入（会谈记录 / First Touch / 重新生成）后：新档案已显示，这里刷新评议、档案列表与进度
   async function onChanged() {
+    cache.invalidate("sixpdf");
     const rid = String(six!.report_id);
     const code = encodeURIComponent(data.student.code);
     try {

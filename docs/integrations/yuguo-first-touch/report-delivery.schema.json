@@ -73,6 +73,11 @@
             { "$ref": "#/$defs/career" }
           ]
         },
+        "y4Validation": {
+          "type": "array",
+          "maxItems": 200,
+          "items": { "$ref": "#/$defs/text" }
+        },
         "interests": {
           "type": "array",
           "minItems": 1,

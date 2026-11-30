@@ -20,12 +20,16 @@ import time
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from .render_pdf import PDF_SCHEMA, REPORT_TITLE, SUPPORT_PDF_SCHEMA
+
 LOCK_STALE_SECONDS = 300
 
 
 def fingerprint(profile: Dict[str, Any]) -> str:
-    """档案内容的稳定指纹：用于判断已存 PDF 是否对应当前档案。"""
-    payload = json.dumps(profile or {}, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    """已存 PDF 必须对应档案内容和当前的支持报告模板。"""
+    content = profile or {}
+    schema = SUPPORT_PDF_SCHEMA if isinstance(content.get("dims"), dict) else PDF_SCHEMA
+    payload = json.dumps([schema, content], ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
@@ -92,15 +96,6 @@ def status(root: Path, student_id: int, profile_id: int, profile: Dict[str, Any]
     item = _item(student_id, profile_id, version=version, report_id=report_id, created_at=created_at)
     fp = fingerprint(profile)
 
-    if path.exists():
-        if meta.get("fingerprint") and meta.get("fingerprint") != fp:
-            item.update(state="stale", size=path.stat().st_size,
-                        generated_at=meta.get("generated_at"))
-            return item
-        item.update(state="ready", size=path.stat().st_size,
-                    generated_at=meta.get("generated_at"))
-        return item
-
     lock = _lock_path(root, student_id, profile_id)
     if lock.exists() and not _lock_is_stale(lock):
         item.update(state="running", generated_at=meta.get("generated_at"))
@@ -109,6 +104,11 @@ def status(root: Path, student_id: int, profile_id: int, profile: Dict[str, Any]
         item.update(state="failed", error=str(meta.get("error") or ""),
                     generated_at=meta.get("generated_at"))
         return item
+
+    if path.exists():
+        state = "ready" if meta.get("fingerprint") == fp else "stale"
+        item.update(state=state, size=path.stat().st_size,
+                    generated_at=meta.get("generated_at"))
     return item
 
 
@@ -202,4 +202,4 @@ def generate(root: Path, student_id: int, profile_id: int, profile: Dict[str, An
 def pdf_filename(student_name: str, version: Optional[int]) -> str:
     safe = (student_name or "").replace("/", "_").replace("\\", "_").replace(" ", "")
     suffix = ("_v%s" % version) if version else ""
-    return "凭远6AM六维启动档案_%s%s.pdf" % (safe, suffix)
+    return f"{REPORT_TITLE}_{safe}{suffix}.pdf"

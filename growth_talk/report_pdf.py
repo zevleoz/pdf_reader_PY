@@ -24,28 +24,26 @@ FONT_NAME = "NotoSansCJKsc"
 FONT_PATH = (Path(__file__).resolve().parent.parent
              / "static" / "fonts" / "NotoSansCJKsc-Regular.ttf")
 
-INK = HexColor("#1b2923")
-MUTED = HexColor("#65746b")
-GREEN = HexColor("#176146")
-ORANGE = HexColor("#c46238")
-WHITE = HexColor("#ffffff")
-PAPER = HexColor("#fcfdfb")
-LINE = HexColor("#d8e3dc")
-STRONG = HexColor("#dcece1")
-EXPLORE = HexColor("#f9e9df")
-CAPABLE = HexColor("#e2edf4")
-QUIET = HexColor("#f1f4ee")
-PANEL = HexColor("#f5f8f4")
+INK = HexColor("#202D27")
+MUTED = HexColor("#4D5F55")
+GREEN = HexColor("#204F3C")
+GOLD = HexColor("#845D25")
+WHITE = HexColor("#FFFFFF")
+LINE = HexColor("#CBD6CD")
+STRONG = HexColor("#E1EEE5")
+EXPLORE = HexColor("#F8EDE1")
+CAPABLE = HexColor("#E7EEF3")
+QUIET = HexColor("#F0F2EB")
 
 PAGE_WIDTH, PAGE_HEIGHT = A4
-BODY = 9.5
+MARGIN = 46
+BODY = 11
 LINE_GAP = 2.5
-TAG_SIZE = 7.5
+TAG_SIZE = 9
 TAG_GAP = 4
-CARD_PAD = 14
-PROJECT_PAD = 16
-PROJECT_TITLE = 13
-PROJECT_GAP = 8
+FIELD_COLUMN = 84
+PROJECT_TITLE = 14
+PROJECT_GAP = 5
 SHANGHAI = ZoneInfo("Asia/Shanghai")
 
 
@@ -63,7 +61,7 @@ def _ensure_font() -> None:
 
 
 def _line_height(size: float) -> float:
-    return 16.0 if size == BODY else size * 1.2 + LINE_GAP
+    return 17.0 if size == BODY else size * 1.2 + LINE_GAP
 
 
 def _wrap(text: str, size: float, width: float) -> list[tuple[str, int]]:
@@ -101,10 +99,10 @@ def _wrap(text: str, size: float, width: float) -> list[tuple[str, int]]:
     return lines
 
 
-def _measure(text: str, size: float = BODY, width: float | None = None) -> float:
+def _measure(text: str, size: float = BODY, width: float = PAGE_WIDTH - 2 * MARGIN) -> float:
     if not text:
         return 0.0
-    return len(_wrap(text, size, width or 0)) * _line_height(size)
+    return len(_wrap(text, size, width)) * _line_height(size)
 
 
 def _take(text: str, max_height: float, size: float,
@@ -177,40 +175,34 @@ class _Flow:
         self.y += after
 
 
+def _rule(flow: _Flow) -> None:
+    y = PAGE_HEIGHT - flow.y
+    flow.pdf.setStrokeColor(LINE)
+    flow.pdf.setLineWidth(0.65)
+    flow.pdf.line(flow.x, y, flow.x + flow.width, y)
+
+
 def _heading(flow: _Flow, title: str, major=True, first_text="",
              reserve=0.0) -> None:
-    size = 12.5 if major else 9
+    size = 15 if major else 10
     numbered = re.match(r"^(\d{2})\s+(.+)$", title) if major else None
-    title_height = 32 if numbered else _measure(title, size, flow.width)
-    lead = max(reserve, min(_measure(first_text), 32) if first_text else 16)
-    flow.space(title_height + lead + (14 if major else 4))
-    if numbered:
-        flow.y += 7
-        flow.pdf.setFillColor(PANEL)
-        flow.pdf.roundRect(flow.x, PAGE_HEIGHT - flow.y - 32,
-                           flow.width, 32, 4, stroke=0, fill=1)
-        flow.pdf.setFillColor(GREEN)
-        flow.pdf.roundRect(flow.x, PAGE_HEIGHT - flow.y - 32, 32, 32, 4,
-                           stroke=0, fill=1)
-        flow.pdf.setFillColor(WHITE)
-        flow.pdf.setFont(FONT_NAME, 11)
-        flow.pdf.drawCentredString(flow.x + 16, PAGE_HEIGHT - flow.y - 24,
-                                   numbered.group(1))
-        flow.pdf.setFillColor(GREEN)
-        flow.pdf.setFont(FONT_NAME, size)
-        flow.pdf.drawString(flow.x + 44, PAGE_HEIGHT - flow.y - 26,
-                            numbered.group(2))
-        flow.y += 39
-        return
+    inset = 30 if numbered else 0
+    caption = numbered.group(2) if numbered else title
+    title_height = _measure(caption, size, flow.width - inset)
+    spacing = 20 if major else 6
+    lead = max(reserve, min(_measure(first_text), 34) if first_text else 17)
+    flow.space(title_height + spacing + lead)
     if major:
-        flow.y += 8
-        flow.pdf.setFillColor(ORANGE)
-        flow.pdf.rect(flow.x, PAGE_HEIGHT - flow.y - title_height, 3,
-                      title_height, stroke=0, fill=1)
-    flow.draw(title, size, GREEN if major else MUTED,
-              flow.x + (12 if major else 0),
-              flow.width - (12 if major else 0))
-    flow.y += 7 if major else 3
+        flow.y += 7
+        _rule(flow)
+        flow.y += 7
+    y = flow.y
+    if numbered:
+        flow.draw(numbered.group(1), 9, GOLD)
+        flow.y = y
+    flow.draw(caption, size, GREEN if major else MUTED,
+              flow.x + inset, flow.width - inset)
+    flow.y += 6 if major else 4
 
 
 def _tag_rows(labels: list[str], width: float) -> list[dict]:
@@ -267,13 +259,15 @@ def _grid(flow: _Flow, interests: list[dict]) -> None:
         competence = 3 - index
         cells = [_tag_rows(labels, cell_width - 18) for labels in labels_by_cell]
         continuation = False
-        while any(cells):
+        while not continuation or any(cells):
             axis_height = 17 if (index == 0 or flow.y == flow.top
                                  or continuation) else 0
             minimum = max(44.0, max(
                 (cell[0]["height"] if cell else 0) + 28 for cell in cells
             )) + 3
-            flow.space(minimum + axis_height)
+            if flow.y + minimum + axis_height > flow.bottom:
+                flow.page()
+                axis_height = 17
             max_band = flow.bottom - flow.y - axis_height - 3
             band_rows = []
             for cell in cells:
@@ -286,8 +280,8 @@ def _grid(flow: _Flow, interests: list[dict]) -> None:
             band_height = max(44.0, max(
                 24 + _rows_height(rows) for rows in band_rows))
             if axis_height:
-                flow.pdf.setFont(FONT_NAME, 7.5)
-                flow.pdf.setFillColor(MUTED)
+                flow.pdf.setFont(FONT_NAME, 9)
+                flow.pdf.setFillColor(GREEN)
                 flow.pdf.drawString(flow.x, PAGE_HEIGHT - flow.y - 7.5,
                                     "擅长程度 ↑"
                                     + ("  /  续" if continuation else ""))
@@ -299,14 +293,13 @@ def _grid(flow: _Flow, interests: list[dict]) -> None:
             for column, rows in enumerate(band_rows):
                 cell_x = flow.x + column * cell_width
                 flow.pdf.setFillColor(_region_color(competence, column))
-                flow.pdf.roundRect(cell_x, PAGE_HEIGHT - band_y - band_height,
-                                   cell_width - 3, band_height, 3,
-                                   stroke=0, fill=1)
+                flow.pdf.rect(cell_x, PAGE_HEIGHT - band_y - band_height,
+                              cell_width - 3, band_height, stroke=0, fill=1)
                 flow.pdf.setFillColor(MUTED)
-                flow.pdf.setFont(FONT_NAME, 6.5)
+                flow.pdf.setFont(FONT_NAME, 8)
                 flow.pdf.drawString(cell_x + 7,
-                                    PAGE_HEIGHT - band_y - 4 - 6.5,
-                                    f"{competence} / {column}")
+                                    PAGE_HEIGHT - band_y - 4 - 8,
+                                    f"擅长 {competence} · 喜欢 {column}")
                 row_y = band_y + 19
                 for row in rows:
                     for tag in row["tags"]:
@@ -314,21 +307,21 @@ def _grid(flow: _Flow, interests: list[dict]) -> None:
                         flow.pdf.setFillColor(WHITE)
                         flow.pdf.setStrokeColor(LINE)
                         flow.pdf.setLineWidth(0.4)
-                        flow.pdf.roundRect(tag_x, PAGE_HEIGHT - row_y
-                                           - tag["height"], tag["width"],
-                                           tag["height"], 3, stroke=1, fill=1)
+                        flow.pdf.rect(tag_x, PAGE_HEIGHT - row_y - tag["height"],
+                                      tag["width"], tag["height"], stroke=1, fill=1)
                         _draw_block(flow.pdf, tag["label"], TAG_SIZE, INK,
                                     tag_x + 5, row_y + 3, tag["width"] - 10)
                     row_y += row["height"] + TAG_GAP
             cells = [cells[i][len(band_rows[i]):] for i in range(4)]
             flow.y = band_y + band_height + 3
-            if any(cells):
-                flow.page()
-                continuation = True
+            if not any(cells):
+                break
+            flow.page()
+            continuation = True
     flow.y += 3
     flow.paragraph(
         "分值：0 不喜欢 / 不擅长，1 一般，2 喜欢 / 擅长，3 非常喜欢 / 非常擅长。",
-        7.5, MUTED, 3,
+        9, MUTED, 3,
     )
 
 
@@ -339,21 +332,16 @@ def _region_guide(flow: _Flow) -> None:
         ("辅助优势储备", "擅长，兴趣可继续观察", CAPABLE),
         ("待继续观察", "目前两维线索较弱", QUIET),
     ]
-    flow.space(_measure("区域介绍", 9) + 3 + 46)
+    flow.space(56)
     _heading(flow, "区域介绍", False)
     width = flow.width / 4
-    for index, (label, text, fill) in enumerate(guides):
+    for index, (label, caption, fill) in enumerate(guides):
         x = flow.x + index * width
         flow.pdf.setFillColor(fill)
-        flow.pdf.roundRect(x, PAGE_HEIGHT - flow.y - 39, width - 5, 39, 3,
-                           stroke=0, fill=1)
-        flow.pdf.setFillColor(INK)
-        flow.pdf.setFont(FONT_NAME, 8)
-        flow.pdf.drawString(x + 8, PAGE_HEIGHT - flow.y - 6 - 8, label)
-        flow.pdf.setFillColor(MUTED)
-        flow.pdf.setFont(FONT_NAME, 7)
-        flow.pdf.drawString(x + 8, PAGE_HEIGHT - flow.y - 21 - 7, text)
-    flow.y += 46
+        flow.pdf.rect(x, PAGE_HEIGHT - flow.y - 9, 9, 9, stroke=0, fill=1)
+        _draw_block(flow.pdf, label, 9, INK, x + 14, flow.y - 1, width - 19)
+        _draw_block(flow.pdf, caption, 8.5, MUTED, x + 14, flow.y + 14, width - 19)
+    flow.y += 35
 
 
 def _parse_project_introduction(text: str) -> list[tuple[str, str]] | None:
@@ -374,67 +362,48 @@ def _parse_project_introduction(text: str) -> list[tuple[str, str]] | None:
 
 def _project_fields(suggestion: dict) -> list[tuple[str, str]]:
     introduction = suggestion.get("introduction") or ""
-    parsed = _parse_project_introduction(introduction)
-    if parsed:
-        return parsed
-    return [
-        ("项目介绍", introduction),
+    fields = _parse_project_introduction(introduction) or [("项目介绍", introduction)]
+    fields += [
         ("成长价值", suggestion.get("growthValue") or ""),
         ("可能产出", "、".join(suggestion.get("possibleOutputs") or [])),
     ]
-
-
-def _field_overhead(label: str, width: float) -> float:
-    return _measure(label, 8, width) + 5
+    return [(label, text) for label, text in fields if text.strip()] or [("项目介绍", "未填写")]
 
 
 def _field_height(label: str, text: str, width: float) -> float:
-    return _measure(text, BODY, width) + _field_overhead(label, width)
+    return max(_measure(label, 9, FIELD_COLUMN - 10),
+               _measure(text, BODY, width - FIELD_COLUMN))
 
 
 def _project_title_height(title: str, width: float) -> float:
-    return (12 + _measure("项目 01", 7.5, width) + 2
-            + _measure(title, PROJECT_TITLE, width) + 10)
+    return 5 + _line_height(8) + _measure(title, PROJECT_TITLE, width) + 7
 
 
-def _project_height(title: str, fields: list[tuple[str, str]],
-                    width: float) -> float:
-    inner = width - PROJECT_PAD * 2
-    return (_project_title_height(title, inner)
-            + sum(_field_height(label, text, inner) + PROJECT_GAP
+def _project_height(title: str, fields: list[tuple[str, str]], width: float) -> float:
+    return (_project_title_height(title, width)
+            + sum(_field_height(label, text, width) + PROJECT_GAP
                   for label, text in fields) + 8)
 
 
 def _project_card(flow: _Flow, title: str, fields: list[tuple[str, str]],
                   index: int, continuation: bool = False) -> None:
-    width = flow.width - PROJECT_PAD * 2
-    height = _project_height(title, fields, flow.width)
-    y = flow.y
-    flow.pdf.setFillColor(WHITE)
-    flow.pdf.setStrokeColor(LINE)
-    flow.pdf.setLineWidth(0.7)
-    flow.pdf.roundRect(flow.x, PAGE_HEIGHT - y - height, flow.width, height,
-                       5, stroke=1, fill=1)
-    flow.y = y + 12
-    flow.draw(f"项目 {index + 1:02d}"
-              + ("  /  续页" if continuation else ""),
-              7.5, MUTED if continuation else ORANGE,
-              flow.x + PROJECT_PAD, width)
-    flow.y += 2
-    flow.draw(title, PROJECT_TITLE, INK, flow.x + PROJECT_PAD, width)
-    flow.y += 10
+    flow.y += 5
+    flow.draw(f"项目 {index + 1:02d}" + ("  /  续页" if continuation else ""), 8, GOLD)
+    flow.draw(title, PROJECT_TITLE, INK)
+    flow.y += 7
     for label, text in fields:
-        flow.draw(label, 8, MUTED, flow.x + PROJECT_PAD, width)
-        flow.y += 5
-        flow.draw(text, BODY, INK, flow.x + PROJECT_PAD, width)
-        flow.y += PROJECT_GAP
-    flow.y = y + height + 12
+        _draw_block(flow.pdf, label, 9, MUTED, flow.x, flow.y + 1, FIELD_COLUMN - 10)
+        _draw_block(flow.pdf, text, BODY, INK, flow.x + FIELD_COLUMN, flow.y,
+                    flow.width - FIELD_COLUMN)
+        flow.y += _field_height(label, text, flow.width) + PROJECT_GAP
+    _rule(flow)
+    flow.y += 8
 
 
 def _project(flow: _Flow, suggestion: dict, index: int) -> None:
     title = suggestion.get("title") or ""
     fields = _project_fields(suggestion)
-    inner = flow.width - PROJECT_PAD * 2
+    inner = flow.width
     height = _project_height(title, fields, flow.width)
     if height <= flow.bottom - flow.top:
         flow.space(height)
@@ -457,13 +426,12 @@ def _project(flow: _Flow, suggestion: dict, index: int) -> None:
                 chunk_fields.append(remaining.pop(0))
                 available -= needed
                 continue
-            room = (available - _field_overhead(label, inner)
-                    - PROJECT_GAP)
-            if room >= _line_height(BODY):
-                chunk, rest = _take(text, room, BODY, inner)
+            room = available - PROJECT_GAP
+            if room >= max(_line_height(BODY), _measure(label, 9, FIELD_COLUMN - 10)):
+                chunk, rest = _take(text, room, BODY, inner - FIELD_COLUMN)
                 chunk_fields.append((label, chunk))
                 if rest.strip():
-                    remaining[0] = (label + "（续）", rest)
+                    remaining[0] = (label.removesuffix("（续）") + "（续）", rest)
                 else:
                     remaining.pop(0)
             break
@@ -476,27 +444,27 @@ def _project(flow: _Flow, suggestion: dict, index: int) -> None:
             continuation = True
 
 
-def _career_panel(flow: _Flow, label: str, text: str) -> None:
-    width = flow.width - CARD_PAD * 2
-    height = _measure(text, BODY, width) + 40
+def _detail_row(flow: _Flow, label: str, text: str, *, caption: str = "") -> None:
+    """Align short findings in two columns. Let long findings flow across pages."""
+    column = 143 if caption else FIELD_COLUMN
+    width = flow.width - column
+    label_size = 10
+    left = _measure(label, label_size, column - 13) + _measure(caption, 8.5, column - 13)
+    height = max(left, _measure(text, BODY, width)) + 11
     if height > flow.bottom - flow.top:
-        _heading(flow, label, False, text)
+        _heading(flow, label, False, caption or text)
+        flow.paragraph(caption, 8.5, MUTED, 3)
         flow.paragraph(text)
         return
     flow.space(height)
-    flow.pdf.setFillColor(PANEL)
-    flow.pdf.roundRect(flow.x, PAGE_HEIGHT - flow.y - height, flow.width,
-                       height, 4, stroke=0, fill=1)
-    flow.pdf.setFillColor(GREEN)
-    flow.pdf.rect(flow.x, PAGE_HEIGHT - flow.y - 12 - 14, 3, 14,
-                  stroke=0, fill=1)
-    flow.pdf.setFont(FONT_NAME, 9)
-    flow.pdf.setFillColor(GREEN)
-    flow.pdf.drawString(flow.x + CARD_PAD,
-                        PAGE_HEIGHT - flow.y - 9 - 9, label)
-    flow.y += 28
-    flow.draw(text, BODY, INK, flow.x + CARD_PAD, width)
-    flow.y += 8
+    _draw_block(flow.pdf, label, label_size, GREEN, flow.x, flow.y, column - 13)
+    if caption:
+        _draw_block(flow.pdf, caption, 8.5, MUTED, flow.x,
+                    flow.y + _measure(label, label_size, column - 13), column - 13)
+    _draw_block(flow.pdf, text, BODY, INK, flow.x + column, flow.y, width)
+    flow.y += height - 5
+    _rule(flow)
+    flow.y += 5
 
 
 def _meeting_at(report: dict) -> str | None:
@@ -530,19 +498,20 @@ class _ReportCanvas(canvas.Canvas):
         self._startPage()
 
     def _stamp(self, number: int, total: int) -> None:
-        self.setFont(FONT_NAME, 7)
-        self.setFillColor(MUTED)
-        self.drawString(43, PAGE_HEIGHT - 34, self._header_left)
-        self.setFillColor(GREEN)
-        self.drawRightString(PAGE_WIDTH - 43, PAGE_HEIGHT - 34,
-                             self._student_name)
+        right = PAGE_WIDTH - MARGIN
         self.setStrokeColor(LINE)
-        self.setLineWidth(0.5)
-        self.line(43, 40, PAGE_WIDTH - 43, 40)
-        self.setFont(FONT_NAME, 6.5)
+        self.setLineWidth(0.65)
+        self.line(MARGIN, PAGE_HEIGHT - 46, right, PAGE_HEIGHT - 46)
+        self.line(MARGIN, 39, right, 39)
+        self.setFont(FONT_NAME, 8)
+        self.setFillColor(GREEN)
+        self.drawString(MARGIN, PAGE_HEIGHT - 36, self._header_left)
+        if number > 1:
+            first_line = _wrap(self._student_name, 8, (right - MARGIN) / 2)[0][0]
+            self.drawRightString(right, PAGE_HEIGHT - 36, first_line)
         self.setFillColor(MUTED)
-        self.drawString(43, 30, self._footer_left)
-        self.drawRightString(PAGE_WIDTH - 43, 30, f"{number} / {total}")
+        self.drawString(MARGIN, 26, self._footer_left)
+        self.drawRightString(right, 26, f"{number:02d} / {total:02d}")
 
     def save(self):
         total = len(self._saved_states)
@@ -577,29 +546,26 @@ def render_report_pdf(report: dict, *, draft: bool = False) -> bytes:
                                            else "CONFIRMED REPORT"),
         student_name=name,
         footer_left=("当前预览 · 尚未确认" if draft
-                     else f"{report_id} · v{version}"),
+                     else f"First Touch · 报告 {report_id} · v{version}"),
     )
     pdf.setTitle(f"{name} · 会谈报告" + ("（草稿）" if draft else ""))
     pdf.setAuthor(confirmed_by or "First Touch")
 
-    flow = _Flow(pdf, 43, 55, PAGE_HEIGHT - 55, PAGE_WIDTH - 86)
-    identity = _Flow(pdf, 43 + 14, 55, PAGE_HEIGHT - 55, flow.width - 14)
-    identity.draw("FIRST TOUCH / 学生成长报告", 8, GREEN)
-    identity.y += 3
-    identity.paragraph(f"{name} · 会谈报告", 20, INK, 3)
-    identity.paragraph(
-        f"{grade} · {school}"
-        + ("  |  草稿 · 待顾问确认" if draft else f"  |  已确认 · v{version}"),
-        9, MUTED, 3,
-    )
+    flow = _Flow(pdf, MARGIN, 64, PAGE_HEIGHT - 52, PAGE_WIDTH - 2 * MARGIN)
+    flow.draw("学生成长报告", 9, GOLD)
+    flow.y += 6
+    flow.paragraph("会谈报告", 29, GREEN, 4)
+    flow.paragraph(name, 17, INK, 7)
+    details = [grade, school, "草稿 · 待顾问确认" if draft else f"已确认 · v{version}"]
+    flow.paragraph("  ·  ".join(details), 10, MUTED, 3)
     meeting_at = _meeting_at(report)
+    affiliations = []
     if meeting_at:
-        identity.paragraph(f"访谈日期：{meeting_at}", 8, MUTED, 2)
-    pdf.setFillColor(GREEN)
-    pdf.rect(flow.x, PAGE_HEIGHT - min(identity.y, flow.bottom),
-             3, min(identity.y, flow.bottom) - flow.y - 2,
-             stroke=0, fill=1)
-    flow.y = identity.y + 4
+        affiliations.append(f"访谈日期：{meeting_at}")
+    if confirmed_by and not draft:
+        affiliations.append(f"确认顾问：{confirmed_by}")
+    flow.paragraph("    ".join(affiliations), 10, MUTED, 7)
+    flow.y += 7
 
     missing = report.get("missing") or []
     if draft and missing:
@@ -607,35 +573,50 @@ def render_report_pdf(report: dict, *, draft: bool = False) -> bytes:
         flow.paragraph("；".join(str(item) for item in missing), 8, MUTED)
 
     _heading(flow, "01 会议总结", True, meeting_summary)
-    flow.paragraph(re.sub(r"^访谈日期：[^\n]*\n\n", "", meeting_summary))
+    summary_text = re.sub(r"^访谈日期：[^\n]*(?:\n|$)", "", meeting_summary).strip()
+    flow.paragraph(summary_text or "暂无会谈总结。")
 
-    _heading(flow, "02 兴趣分型", True, "", 70)
-    _grid(flow, [item for item in interests
-                 if item.get("preferenceScore") is not None
-                 and item.get("competenceScore") is not None])
-    _heading(flow, "兴趣分型说明", False, narrative)
-    flow.paragraph(narrative)
-    _region_guide(flow)
+    scored = [item for item in interests
+              if item.get("preferenceScore") in range(4)
+              and item.get("competenceScore") in range(4)]
+    if interests or narrative:
+        _heading(flow, "02 兴趣分型", reserve=88 if scored else 16)
+        if scored:
+            _grid(flow, scored)
+        if narrative:
+            _heading(flow, "兴趣分型说明", False, narrative)
+            flow.paragraph(narrative)
+        if scored:
+            _region_guide(flow)
+        if interests:
+            _heading(flow, "兴趣评分与观察依据", reserve=96)
+            for item in interests:
+                scores = " · ".join(f"{label} {item[key]}/3" for key, label in (
+                    ("preferenceScore", "喜欢程度"), ("competenceScore", "擅长程度"),
+                ) if item.get(key) in range(4))
+                _detail_row(flow, str(item.get("label") or "兴趣事项"),
+                            (item.get("evidence") or "").strip() or "暂无补充观察。",
+                            caption=scores)
+            flow.y += 6
 
     if career:
-        flow.page()
-        _heading(flow, "03 Y4 画像")
+        _heading(flow, "03 Y4 画像", reserve=45)
         for key, label in (("careerInterests", "职业兴趣"),
                            ("abilityTendencies", "能力倾向"),
                            ("valuePreferences", "价值偏好")):
-            _career_panel(flow, label, career.get(key) or "未填写")
-        validation = report.get("y4Validation") or []
-        if validation:
-            _heading(flow, "会议对 Y4 的验证")
-            for text in validation:
-                flow.paragraph(f"• {text}")
+            _detail_row(flow, label, career.get(key) or "未填写")
+    validation = report.get("y4Validation") or []
+    if validation:
+        _heading(flow, "会议对 Y4 的验证")
+        for text in validation:
+            flow.paragraph(f"• {text}")
 
     if suggestions:
         first_height = _project_height(suggestions[0].get("title") or "",
                                        _project_fields(suggestions[0]),
                                        flow.width)
         page_height = flow.bottom - flow.top
-        if page_height - 46 < first_height <= page_height:
+        if page_height - 41 < first_height <= page_height:
             if flow.y != flow.top:
                 flow.page()
             pdf.setFont(FONT_NAME, 8)
@@ -644,7 +625,7 @@ def render_report_pdf(report: dict, *, draft: bool = False) -> bytes:
                            "04 项目推荐清单")
         else:
             _heading(flow, "04 项目推荐清单", True, "",
-                     min(first_height, page_height - 46))
+                     min(first_height, page_height - 41))
         for index, item in enumerate(suggestions):
             _project(flow, item, index)
 

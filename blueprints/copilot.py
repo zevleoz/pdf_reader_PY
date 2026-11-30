@@ -753,7 +753,9 @@ def api_report_pdf(session_id: int):
     draft = copilot_report.report_draft(current, student)
     try:
         preview = report_contract.build_report_preview(
-            current["run_id"], meeting_at=current.get("meeting_at"))
+            current["run_id"], meeting_at=draft["meetingAt"],
+            career=draft.get("calibration"),
+            meeting_summary=draft["nextSummary"])
     except (store.NotFoundError, store.RevisionConflict, ActionError) as exc:
         return _error_response(exc)
     payload = {
@@ -766,11 +768,8 @@ def api_report_pdf(session_id: int):
         "meetingSummary": preview["meetingSummary"],
         "narrative": preview["narrative"],
         "career": preview.get("career") or draft.get("calibration"),
-        "interests": [
-            item for item in draft.get("interests") or []
-            if item.get("preferenceScore") is not None
-            and item.get("competenceScore") is not None
-        ],
+        "interests": preview["interests"],
+        "suggestions": preview["suggestions"],
         "y4Validation": draft.get("y4Validation") or [],
         "missing": [
             item.get("label") for item in draft.get("missing") or []

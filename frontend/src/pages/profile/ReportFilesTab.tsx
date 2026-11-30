@@ -1,29 +1,17 @@
 import * as React from "react";
 
 import { Button } from "@/components/ui/button";
-import { deleteJSON, errorText, getJSON, postJSON } from "@/lib/api";
+import { deleteJSON, errorText, getJSON } from "@/lib/api";
 import { csrfToken } from "@/lib/boot";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
+import SixAmPdfActions, { sixAmPdfState, useSixAmPdfs } from "./SixAmPdfActions";
 import { Empty, fmtDate, Gate, saveResponse, Section, useProfile, useResource } from "./common";
 
 type Y4Status = {
   round_id: number | null;
   report_id: number | null;
   build: { state: string; pdf_ready: boolean; name_stale: boolean };
-};
-
-type SixPdfState = "missing" | "running" | "ready" | "stale" | "failed";
-type SixPdfItem = {
-  profile_id: number;
-  version: number | null;
-  report_id: number | null;
-  report_date?: string | null;
-  created_at: string | null;
-  state: SixPdfState;
-  size: number;
-  generated_at: string | null;
-  error: string;
 };
 
 type FileRow = { id: number; report_date: string | null; created_at: string | null; has_b3?: boolean };
@@ -41,14 +29,6 @@ function y4State(status: Y4Status | null | undefined): string {
   if (build.pdf_ready) return "可下载";
   if (build.state === "queued" || build.state === "running") return "生成中";
   return "尚未生成";
-}
-
-function sixPdfState(item: SixPdfItem): string {
-  if (item.state === "ready") return "PDF 可下载";
-  if (item.state === "running") return "生成中";
-  if (item.state === "stale") return "档案已更新，PDF 待重新生成";
-  if (item.state === "failed") return "生成失败";
-  return "模型已生成，PDF 待生成";
 }
 
 async function failMessage(resp: Response, fallback: string): Promise<string> {
@@ -95,9 +75,8 @@ export default function ReportFilesTab() {
 
   const files = useResource<{ reports: FileRow[] }>("files", base + "reports");
   const minutes = useResource<MinutesResp>("minutes", base + "minutes");
-  const pdfs = useResource<{ items: SixPdfItem[] }>("sixpdf", base + "six-am/pdf-status");
+  const pdfs = useSixAmPdfs();
 
-  const [busyId, setBusyId] = React.useState<number | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [v1, setV1] = React.useState<Record<number, { href: string; studentName: string }>>({});
   const [older, setOlder] = React.useState(false);
@@ -108,26 +87,12 @@ export default function ReportFilesTab() {
   const pdfItems = React.useMemo(
     () => [...(pdfs.data?.items || [])].sort(
       (a, b) =>
+        Number(b.profile_id === six_am?.profile_id) - Number(a.profile_id === six_am?.profile_id) ||
         String(b.report_date || "").localeCompare(String(a.report_date || "")) ||
-        (b.version || 0) - (a.version || 0),
+        (b.version || 0) - (a.version || 0) || b.profile_id - a.profile_id,
     ),
-    [pdfs.data],
+    [pdfs.data, six_am?.profile_id],
   );
-
-  async function generatePdf(item: SixPdfItem) {
-    setBusyId(item.profile_id);
-    try {
-      const res = await postJSON<{ ok: boolean; item: SixPdfItem }>(base + "six-am/" + item.profile_id + "/pdf");
-      cache.invalidate("sixpdf");
-      if (res.item.state === "failed") notify(res.item.error || "PDF 生成失败，可重试", "error");
-      else if (res.item.state === "running") notify("PDF 生成中，请稍后刷新", "ok");
-      else notify("PDF 已生成", "ok");
-    } catch (e) {
-      notify(errorText(e, "PDF 生成失败"), "error");
-    } finally {
-      setBusyId(null);
-    }
-  }
 
   async function regenerate(id: number) {
     setBusy(true);
@@ -193,34 +158,6 @@ export default function ReportFilesTab() {
     } catch (e) {
       notify(errorText(e, "删除失败"), "error");
     }
-  }
-
-  function sixPdfActions(item: SixPdfItem) {
-    const href = base + "six-am/" + item.profile_id + "/pdf/file";
-    const generating = item.state === "running" || busyId === item.profile_id;
-    return (
-      <span className="inline-flex flex-wrap justify-end gap-2">
-        <Button variant="outline" size="sm" onClick={() => setTab("six_am")}>
-          查看 6AM
-        </Button>
-        {item.state === "ready" ? (
-          <>
-            <Button variant="outline" size="sm" asChild>
-              <a href={href} target="_blank" rel="noreferrer">预览 PDF</a>
-            </Button>
-            <Button variant="outline" size="sm" asChild>
-              <a href={href + "?download=1"} download>下载 PDF</a>
-            </Button>
-          </>
-        ) : generating ? (
-          <Button variant="outline" size="sm" disabled>生成中…</Button>
-        ) : canWrite ? (
-          <Button variant="outline" size="sm" disabled={busyId === item.profile_id} onClick={() => void generatePdf(item)}>
-            {item.state === "failed" || item.state === "stale" ? "重新生成 PDF" : "生成 PDF"}
-          </Button>
-        ) : null}
-      </span>
-    );
   }
 
   function reportRows(r: FileRow) {
@@ -316,12 +253,15 @@ export default function ReportFilesTab() {
 
               {pdfs.status === "error" ? (
                 <TableRow>
-                  <TableCell className="font-semibold">6AM 初步诊断与支持建议</TableCell>
-                  <TableCell colSpan={3} className="text-attention">6AM PDF 状态读取失败</TableCell>
+                  <TableCell className="font-semibold">6 AM 报告 <span className="ml-2 text-xs font-normal text-mute">内部</span></TableCell>
+                  <TableCell colSpan={3} className="text-attention">
+                    6 AM 报告 状态读取失败
+                    <Button variant="outline" size="sm" className="ml-2" onClick={pdfs.reload}>重试</Button>
+                  </TableCell>
                 </TableRow>
               ) : pdfItems.length === 0 ? (
                 <TableRow>
-                  <TableCell className="font-semibold">6AM 初步诊断与支持建议</TableCell>
+                  <TableCell className="font-semibold">6 AM 报告 <span className="ml-2 text-xs font-normal text-mute">内部</span></TableCell>
                   <TableCell className="font-mono">—</TableCell>
                   <TableCell>{pdfs.status === "ready" ? "尚无 6AM 档案" : "读取中…"}</TableCell>
                   <TableCell className="text-right">
@@ -332,7 +272,8 @@ export default function ReportFilesTab() {
                 pdfItems.map((item) => (
                   <TableRow key={"six-" + item.profile_id}>
                     <TableCell className="font-semibold">
-                      6AM 初步诊断与支持建议
+                      6 AM 报告
+                      <span className="ml-2 text-xs font-normal text-mute">内部</span>
                       {six_am?.profile_id === item.profile_id ? <span className="ml-2 text-xs font-normal text-mute">当前版本</span> : null}
                       {item.state === "failed" && item.error ? (
                         <small className="mt-1 block text-xs font-normal text-attention">{item.error}</small>
@@ -342,8 +283,13 @@ export default function ReportFilesTab() {
                       {(item.version ? "v" + item.version : "—") +
                         (item.report_date ? " · " + fmtDate(item.report_date).slice(0, 10) : "")}
                     </TableCell>
-                    <TableCell>{sixPdfState(item)}</TableCell>
-                    <TableCell className="whitespace-nowrap text-right">{sixPdfActions(item)}</TableCell>
+                    <TableCell>{sixAmPdfState(item)}</TableCell>
+                    <TableCell className="whitespace-nowrap text-right"><span className="inline-flex flex-wrap justify-end gap-2">
+                        {six_am?.profile_id === item.profile_id ? (
+                          <Button variant="outline" size="sm" onClick={() => setTab("six_am")}>查看 6AM</Button>
+                        ) : null}
+                        <SixAmPdfActions item={item} />
+                      </span></TableCell>
                   </TableRow>
                 ))
               )}

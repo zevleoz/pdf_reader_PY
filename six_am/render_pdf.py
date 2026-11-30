@@ -1,4 +1,4 @@
-"""6 A.M. 档案 PDF 渲染器（six-am-pdf-v1）。
+"""6 A.M. 学生支持报告及旧版档案 PDF 渲染器。
 
 输入为落库的 profile dict（与 ``six_am.render_docx`` 同一数据源），章节顺序、
 字段口径与 DOCX 保持一致，展示层统一走 ``presentation.build_view_model``。
@@ -16,7 +16,9 @@ from . import presentation
 from . import rules as R
 from .render_docx import _GAP_HINTS
 
-PDF_SCHEMA = "six-am-pdf-v1"
+PDF_SCHEMA = "six-am-pdf-v2"
+SUPPORT_PDF_SCHEMA = "six-am-pdf-v5"
+REPORT_TITLE = "6 AM 报告"
 BRAND_RED = "#B33A3A"
 INK = "#141414"
 MUTED = "#64748B"
@@ -65,6 +67,12 @@ def _audit_ev(entry: Any) -> str:
 def build_six_am_pdf(profile: Dict[str, Any], *, student: Optional[Dict[str, Any]] = None,
                      version: Optional[int] = None) -> bytes:
     """从 profile dict 渲染 6 A.M. 档案 PDF，返回文件字节。"""
+
+    if isinstance((profile or {}).get("dims"), dict):
+        from .render_support_pdf import build_support_pdf
+        return build_support_pdf(
+            profile, student=student or profile.get("student") or {},
+            version=version if version is not None else profile.get("version"))
     import io
 
     from reportlab.lib import colors
@@ -114,7 +122,7 @@ def build_six_am_pdf(profile: Dict[str, Any], *, student: Optional[Dict[str, Any
     story: List[Any] = []
 
     # ── 1. 标题 + 学生信息表 ─────────────────────────────────
-    story.append(Paragraph("凭远教育 · 6 A.M. 六维启动档案", s_title))
+    story.append(Paragraph(REPORT_TITLE, s_title))
     story.append(Paragraph(_text(stu.get("name")), s_name))
     rule_label = str(rv.get("label") or "default")
     if rv.get("id"):
@@ -320,14 +328,14 @@ def build_six_am_pdf(profile: Dict[str, Any], *, student: Optional[Dict[str, Any
         def _draw_footer(self, total: int) -> None:
             self.setFont(FONT, 8)
             self.setFillColor(colors.HexColor(GRAY))
-            self.drawString(2 * cm, 1.1 * cm, "凭远教育 · 6 A.M. 六维启动档案")
+            self.drawString(2 * cm, 1.1 * cm, REPORT_TITLE)
             self.drawRightString(A4[0] - 2 * cm, 1.1 * cm, "第 %s 页 / 共 %s 页" % (self._pageNumber, total))
 
     buf = io.BytesIO()
     doc = SimpleDocTemplate(
         buf, pagesize=A4,
         leftMargin=2 * cm, rightMargin=2 * cm, topMargin=2 * cm, bottomMargin=2 * cm,
-        title="6AM 六维启动档案 - %s" % (stu.get("name") or ""),
+        title=f"{REPORT_TITLE} · {stu.get('name') or '学生'}",
         subject=PDF_SCHEMA,
         author="凭远教育",
         invariant=1,

@@ -282,7 +282,9 @@ def report_draft(session: dict, student: dict | None = None) -> dict:
         f"会谈记录的兴趣包括{labels}。"
         "相关会议证据和顾问评分用于理解目前的兴趣与经历。"
     ) if labels else ""
-    meeting_summary = analysis.meeting_summary_with_overview(
+    next_summary = script.get("nextSummary")
+    next_summary = next_summary.strip() if isinstance(next_summary, str) else ""
+    meeting_summary = next_summary or analysis.meeting_summary_with_overview(
         summary, student["name"], topics)
 
     calibration = session.get("calibration")
@@ -304,10 +306,7 @@ def report_draft(session: dict, student: dict | None = None) -> dict:
         "meetingAt": session.get("meeting_at") or session.get("created_at"),
         "meetingSourceId": source_id,
         "meetingSummary": meeting_summary,
-        "nextSummary": (
-            script.get("nextSummary")
-            if isinstance(script.get("nextSummary"), str) else ""
-        ),
+        "nextSummary": next_summary,
         "pendingSuggestions": pending_suggestions,
         "interests": interests,
         "y4Validation": y4_validation,
@@ -614,7 +613,7 @@ def prepare_report(session_id: int, expected_revision: int) -> dict:
     _check_report_session(session_id, revision)
     preview = report_contract.build_report_preview(
         run_id, meeting_at=session.get("meeting_at") or session.get("created_at"),
-        career=draft.get("calibration"))
+        career=draft.get("calibration"), meeting_summary=draft["nextSummary"])
     _check_report_session(session_id, revision)
 
     draft["calibration"] = dict(preview["career"]) if preview.get("career") else None
@@ -664,6 +663,7 @@ def confirm_session_report(
         return _report_result(existing), 200
     if not run_id or revision != session["revision"]:
         raise RevisionConflict("请先刷新会谈及报告预览")
+    draft = report_draft(session)
     report = report_contract.confirm_report(
         run_id,
         reviewed_meeting=reviewed_meeting,
@@ -674,7 +674,10 @@ def confirm_session_report(
         actor_id=session["advisor_id"],
         session_id=session_id,
         session_revision=revision,
-        career=report_draft(session).get("calibration"),
+        career=draft.get("calibration"),
+        meeting_at=draft["meetingAt"],
+        meeting_summary=draft["nextSummary"],
+        y4_validation=draft["y4Validation"],
     )
     return report, 201
 
@@ -709,6 +712,7 @@ def confirm_session_report_simple(
         run_id,
         meeting_at=session.get("meeting_at") or session.get("created_at"),
         career=draft.get("calibration"),
+        meeting_summary=draft["nextSummary"],
     )
     report = report_contract.confirm_report(
         run_id,
@@ -723,6 +727,9 @@ def confirm_session_report_simple(
         session_id=session_id,
         session_revision=prepared["revision"],
         career=draft.get("calibration"),
+        meeting_at=draft["meetingAt"],
+        meeting_summary=draft["nextSummary"],
+        y4_validation=draft["y4Validation"],
     )
     current = store.get_session(session_id) or {}
     return ({

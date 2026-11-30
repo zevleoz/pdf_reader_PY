@@ -164,6 +164,8 @@ def validate_report(payload: dict) -> dict:
         _text(student.get("school"), limits["student_school"])
     _text(root.get("meetingSummary"), limits["meeting_summary"])
     _text(root.get("narrative"), limits["narrative"])
+    for item in _list(root.get("y4Validation", []), limits["list_max"]):
+        _text(item)
     for value in _list(root.get("sources"), limits["list_max"]):
         item = _object(value)
         _text(item.get("id"), limits["source_id"])
@@ -237,7 +239,8 @@ def _yuguo_student_id(student: dict) -> str:
 
 
 def build_report_preview(run_id: int, meeting_at: str | None = None,
-                         career: dict | None = None) -> dict:
+                         career: dict | None = None,
+                         meeting_summary: str | None = None) -> dict:
     run = store.get_run_full(run_id)
     if not run:
         raise NotFoundError("分析不存在")
@@ -311,7 +314,7 @@ def build_report_preview(run_id: int, meeting_at: str | None = None,
 
     fingerprint = report_fingerprint(run, career_source, student)
     meeting_at = meeting_at or run["created_at"]
-    meeting_summary = analysis.meeting_summary_with_overview(
+    meeting_summary = meeting_summary or analysis.meeting_summary_with_overview(
         run["understanding"]["summary"], student["name"], interests)
     payload_interests = [{
         "id": str(item["id"]),
@@ -362,7 +365,10 @@ def confirm_report(run_id: int, *, reviewed_meeting: bool,
                    actor_id: int | str | None = None,
                    session_id: int | None = None,
                    session_revision: int | None = None,
-                   career: dict | None = None) -> dict:
+                   career: dict | None = None,
+                   meeting_at: str | None = None,
+                   meeting_summary: str | None = None,
+                   y4_validation: list[str] | None = None) -> dict:
     run = store.get_run(run_id)
     if not run:
         raise NotFoundError("分析不存在")
@@ -373,7 +379,8 @@ def confirm_report(run_id: int, *, reviewed_meeting: bool,
             or not isinstance(suggestion_ids, list)):
         raise ActionError(400, "请完成报告内容复核")
 
-    preview = build_report_preview(run_id, career=career)
+    preview = build_report_preview(run_id, meeting_at=meeting_at, career=career,
+                                   meeting_summary=meeting_summary)
     if fingerprint != preview["fingerprint"]:
         raise RevisionConflict("报告内容已变化，请重新预览")
 
@@ -418,6 +425,8 @@ def confirm_report(run_id: int, *, reviewed_meeting: bool,
             "sources": sources,
             "promptVersions": dict(prompts.PROMPT_VERSIONS),
         }
+        if y4_validation:
+            packet["y4Validation"] = y4_validation
         validate_report(packet)
         return json.dumps(packet, ensure_ascii=False)
 

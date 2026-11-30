@@ -108,6 +108,21 @@ def test_crowded_quadrant_keeps_all_labels():
         assert label in text
 
 
+def test_pdf_contains_observations_and_structured_project_details():
+    suggestion = {
+        "title": "项目示例",
+        "introduction": "兴趣锚点：篮球\n探索问题：如何判断\n起步尝试：记一场\n后续方向：复盘",
+        "growthValue": "记录决策的成长价值",
+        "possibleOutputs": ["一份可核对的观察表"],
+    }
+    report = _report(suggestions=[suggestion], y4Validation=["会谈支持原测评的线索"])
+    text = _compact(_text(render_report_pdf(report)))
+    for snippet in ("每周参加校队训练", "喜欢程度3/3", "擅长程度2/3",
+                    "确认顾问：顾问A", "会谈支持原测评的线索",
+                    "记录决策的成长价值", "一份可核对的观察表"):
+        assert snippet in text
+
+
 def test_oversized_project_gets_continuation():
     introduction = "项目介绍内容。" * 1200
     growth_value = "成长价值说明。" * 800

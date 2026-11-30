@@ -176,10 +176,16 @@ def test_prepare_returns_draft_only_when_grade_missing(qdb):
 def test_prepare_and_confirm_idempotent(qdb, monkeypatch):
     monkeypatch.setattr(copilot_report, "_run_quadrant", _fake_quadrant)
     session, _source = qdb.session()
+    store.update_session_fields(session["id"], meeting_at="2026-11-28T02:30:00Z")
+    validation = ["会谈印证了测评中的兴趣线索"]
+    store.save_supplement_analysis(session["supplements"][0]["id"], {
+        "analysisVersion": "v1", "newInterests": [], "y4Validation": validation,
+    }, "PENDING_REVIEW")
     prepared = copilot_report.prepare_report(
         session["id"], store.get_session(session["id"])["revision"])
 
     assert prepared["preview"]
+    assert session["script"]["nextSummary"] in prepared["preview"]["meetingSummary"]
     assert prepared["runId"]
     assert prepared["revision"] == store.get_session(session["id"])["revision"]
     assert not [
@@ -197,6 +203,10 @@ def test_prepare_and_confirm_idempotent(qdb, monkeypatch):
 
     assert (status1, status2) == (201, 200)
     assert first["id"] == second["id"]
+    payload = json.loads(store.get_report(first["id"])["payload"])
+    assert payload["meetingSummary"] == prepared["preview"]["meetingSummary"]
+    assert "2026年11月28日 10:30" in payload["meetingSummary"]
+    assert payload["y4Validation"] == validation
     current = store.get_session(session["id"])
     assert current["status"] == "COMPLETED"
     assert current["completed_at"]

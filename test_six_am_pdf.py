@@ -15,6 +15,7 @@ import sys
 import tempfile
 import time
 import unittest
+from urllib.parse import unquote
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASE_DIR)
@@ -189,6 +190,56 @@ class Export(_Base):
         self.assertIn("attachment", download.headers["Content-Disposition"])
         self.assertEqual(download.data, preview.data)
         self.assertIn("UTF-8''", download.headers["Content-Disposition"])
+        self.assertIn("6 AM 报告_", unquote(download.headers["Content-Disposition"]))
+
+    def test_current_evaluator_profile_exports_saved_evidence_and_support(self):
+        import fitz
+        from six_am.evaluator_v06 import run
+
+        st, rid = _new_student("六维导出样例")
+        profile = run([], st, {"talks": {"A4": {
+            "result": "set", "set_level": "关注", "note": "会谈确认小任务有帮助",
+        }}}, rid)
+        self.assertEqual(profile["dims"]["A4"]["level"], "关注")
+        self.assertTrue(profile["a6"]["ranked"])
+        pid = db.add_six_am_profile(st["id"], rid, json.dumps(profile, ensure_ascii=False), version=2)
+        self.assertEqual(self._generate(st["code"], pid)["state"], "ready")
+        response = self.client.get("/students/%s/api/six-am/%d/pdf/file" % (st["code"], pid))
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+        with fitz.open(stream=response.data, filetype="pdf") as document:
+            text = "".join(page.get_text() for page in document)
+            self.assertTrue(any(font[1] == "ttf" for font in document[0].get_fonts()))
+            self.assertIn("需要支持的维度", document[0].get_text())
+            self.assertIn("判读边界", document[0].get_text())
+            self.assertIn("判断依据", document[1].get_text())
+            self.assertIn("问题解释", document[1].get_text())
+            self.assertIn("支持方式之间的关系", document[-1].get_text())
+            self.assertIn(f"01 / {len(document):02d}", document[0].get_text())
+            self.assertEqual(document.metadata["title"], f"6 AM 报告 · {st['name']}")
+            self.assertNotIn("诊断", text)
+            self.assertNotIn("DIAGNOSIS", text)
+            self.assertNotIn("Chloe", text)
+        for snippet in ("6 AM 报告", "A4 胜任信心", "会谈确认小任务有帮助",
+                        profile["a6"]["ranked"][0]["name"], "资料不足", "档案 v2"):
+            self.assertIn(snippet, text)
+
+    def test_cached_previous_layout_is_stale(self):
+        import hashlib
+        from pathlib import Path
+        from six_am.evaluator_v06 import run
+        from six_am import pdf_store
+
+        st, rid = _new_student("旧模板缓存")
+        profile = run([], st, {}, rid)
+        pid = db.add_six_am_profile(st["id"], rid, json.dumps(profile, ensure_ascii=False), version=1)
+        self._generate(st["code"], pid)
+        meta_path = pdf_store._status_path(Path(_PDF_DIR), st["id"], pid)
+        meta = json.loads(meta_path.read_text())
+        old_payload = json.dumps(profile, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        meta["fingerprint"] = hashlib.sha256(old_payload.encode()).hexdigest()
+        meta_path.write_text(json.dumps(meta), encoding="utf-8")
+        self.assertEqual(self._status(st["code"])[0]["state"], "stale")
+        self.assertEqual(self._generate(st["code"], pid)["state"], "ready")
 
     def test_two_versions_are_independent_artifacts(self):
         st, rid, pid1 = self._student()
@@ -291,7 +342,7 @@ class Export(_Base):
         doc = pymupdf.open(stream=blob, filetype="pdf")
         self.assertGreaterEqual(doc.page_count, 2)
         text = "".join(page.get_text() for page in doc)
-        for needle in ("分页验收学生", "六维启动档案", "A1", "紧凑摘要", "规则审计", "共"):
+        for needle in ("分页验收学生", "6 AM 报告", "A1", "紧凑摘要", "规则审计", "共"):
             self.assertIn(needle, text)
         self.assertIn("第 1 页", text)
 
