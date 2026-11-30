@@ -52,7 +52,6 @@ export default function StaffBooking() {
   const origin = params.get("from");
   const back = front ? "/app/handoff" : origin === "student" && studentCode
     ? "/app/students/" + encodeURIComponent(studentCode) : origin === "calendar" ? "/app/booking" : "";
-  const preferredLocation = Number(params.get("loc")) || user.office_id;
   const [options, setOptions] = React.useState<Options | null>(null);
   const [office, setOffice] = React.useState<number | null>(null);
   const [day, setDay] = React.useState("");
@@ -62,13 +61,10 @@ export default function StaffBooking() {
   const [loadingSlots, setLoadingSlots] = React.useState(false);
   const [slotError, setSlotError] = React.useState("");
   const [refresh, setRefresh] = React.useState(0);
-  const [newStudent, setNewStudent] = React.useState(front);
   const [name, setName] = React.useState("");
-  const [query, setQuery] = React.useState(studentCode);
-  const [picked, setPicked] = React.useState<StudentHit | null>(null);
-  const [hits, setHits] = React.useState<StudentHit[]>([]);
-  const [searching, setSearching] = React.useState(false);
-  const [searchError, setSearchError] = React.useState("");
+  const [linkedCode, setLinkedCode] = React.useState(studentCode);
+  const [linkedStudent, setLinkedStudent] = React.useState<StudentHit | null>(null);
+  const [studentError, setStudentError] = React.useState("");
   const [pageError, setPageError] = React.useState("");
   const [error, setError] = React.useState("");
   const [busy, setBusy] = React.useState(false);
@@ -76,7 +72,6 @@ export default function StaffBooking() {
   const [copy, setCopy] = React.useState("");
   const title = React.useRef<HTMLHeadingElement>(null);
   const studentInput = React.useRef<HTMLInputElement>(null);
-  const selectedStudent = React.useRef<HTMLDivElement>(null);
   const submitBooking = useStaffBooking();
 
   React.useEffect(() => {
@@ -84,14 +79,11 @@ export default function StaffBooking() {
     getJSON<Options>("/api/bookings/staff/options").then((result) => {
       if (!live) return;
       setOptions(result);
-      const preferred = result.locations.find((item) => item.id === preferredLocation);
-      setOffice(front ? (result.locations.length === 1 ? result.locations[0].id : null)
-        : preferred?.id ?? result.locations[0]?.id ?? null);
       setDay(result.today);
       setMonth(result.today.slice(0, 7));
     }).catch((e) => live && setPageError(errorText(e, "无法载入预约页面")));
     return () => { live = false; };
-  }, [front, preferredLocation]);
+  }, []);
 
   React.useEffect(() => {
     if (!office || !day || receipt) return;
@@ -108,28 +100,18 @@ export default function StaffBooking() {
   }, [office, day, refresh, receipt]);
 
   React.useEffect(() => {
-    const q = query.trim();
-    if (front || newStudent || !q || picked) {
-      setSearching(false);
-      setSearchError("");
-      setHits([]);
-      return;
-    }
+    if (!linkedCode) return;
     let live = true;
-    setSearching(true);
-    setSearchError("");
-    setHits([]);
-    const timer = window.setTimeout(() => {
-      searchBookingStudents(q).then(({ students }) => {
-        if (!live) return;
-        const exact = students.find((student) => student.student_code === q && q === studentCode);
-        if (exact) setPicked(exact);
-        else setHits(students);
-      }).catch(() => live && setSearchError("暂时无法搜索学生，请重试。"))
-        .finally(() => live && setSearching(false));
-    }, 180);
-    return () => { live = false; window.clearTimeout(timer); };
-  }, [front, newStudent, query, picked, studentCode]);
+    searchBookingStudents(linkedCode).then(({ students }) => {
+      if (!live) return;
+      const student = students.find((item) => item.student_code === linkedCode);
+      if (student) setLinkedStudent(student);
+      else setStudentError("无法关联该学生，请返回学生档案后重试。");
+    }).catch(() => {
+      if (live) setStudentError("无法载入学生信息，请刷新重试。");
+    });
+    return () => { live = false; };
+  }, [linkedCode]);
 
   const selectTime = (next: string) => { setTime(next); setError(""); };
   const officeName = centerName(options?.locations.find((item) => item.id === office)?.name || "");
@@ -138,7 +120,7 @@ export default function StaffBooking() {
     setMonth(value.slice(0, 7));
     selectTime("");
   };
-  const studentName = newStudent ? name.trim() : picked?.name;
+  const studentName = linkedCode ? linkedStudent?.name : name.trim();
   const canSubmit = Boolean(office && day && time && studentName && !busy && !loadingSlots && !slotError);
 
   async function confirm(event: React.FormEvent) {
@@ -149,7 +131,7 @@ export default function StaffBooking() {
     try {
       const result = await submitBooking({
         location_id: office, appointment_time: day + "T" + time + ":00",
-        ...(newStudent ? { new_name: name.trim() } : { student_code: picked?.student_code }),
+        ...(linkedCode ? { student_code: linkedCode } : { new_name: name.trim() }),
       });
       setReceipt(result);
       window.scrollTo(0, 0);
@@ -180,30 +162,12 @@ export default function StaffBooking() {
   function reset() {
     setReceipt(null);
     setName("");
-    setQuery("");
-    setPicked(null);
+    setLinkedCode("");
+    setLinkedStudent(null);
+    setStudentError("");
     selectTime("");
     setCopy("");
     requestAnimationFrame(() => studentInput.current?.focus());
-  }
-
-  function editStudent() {
-    setPicked(null);
-    setQuery("");
-    requestAnimationFrame(() => studentInput.current?.focus());
-  }
-
-  function chooseStudent(student: StudentHit) {
-    setPicked(student);
-    requestAnimationFrame(() => selectedStudent.current?.focus());
-  }
-
-  function chooseSearchResult(event: React.KeyboardEvent<HTMLInputElement>) {
-    if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
-    event.preventDefault();
-    const exact = hits.find((hit) => hit.student_code.toLowerCase() === query.trim().toLowerCase());
-    const candidate = exact ?? (hits.length === 1 ? hits[0] : null);
-    if (candidate && !searching) chooseStudent(candidate);
   }
 
   const dates: string[] = [];
@@ -232,7 +196,7 @@ export default function StaffBooking() {
             <p className="bk-rec-sub"><span>到访时间 · 北京时间</span><strong>{receipt.booking.appointment_date} · {receipt.booking.appointment_slot}</strong></p>
             <dl className="bk-rec-list">
               <div><dt>学生</dt><dd>{receipt.booking.student_name}</dd></div>
-              <div><dt>到访校区</dt><dd>{centerName(receipt.booking.location_name)}</dd></div>
+              <div><dt>办公室</dt><dd>{centerName(receipt.booking.location_name)}</dd></div>
               <div><dt>预约编号</dt><dd>{receipt.booking_id}</dd></div>
             </dl>
             <div className="bk-receipt-actions">
@@ -255,16 +219,15 @@ export default function StaffBooking() {
                 <form className="staff-booking-grid" onSubmit={(event) => void confirm(event)}>
                   <div className="bk-sheet staff-schedule">
                     <fieldset disabled={busy}>
-                      <legend className="details-title booking-dates-title">{front && options.locations.length === 1 ? "到访校区" : "选择校区"}</legend>
-                      {front && options.locations.length === 1 ? <div className="bk-pinned-line"><strong>{officeName}</strong></div> : (
-                        <div className="bk-campus-bar">
-                          {options.locations.map((item) => <button type="button" key={item.id}
-                            className={"bk-campus-opt" + (office === item.id ? " is-on" : "")} aria-pressed={office === item.id}
-                            onClick={() => { if (office !== item.id) { setOffice(item.id); selectTime(""); } }}>
-                            <strong>{centerName(item.name)}</strong>
-                          </button>)}
-                        </div>
-                      )}
+                      <legend className="details-title booking-dates-title">选择办公室</legend>
+                      <div className="bk-campus-bar">
+                        {options.locations.map((item) => <button type="button" key={item.id}
+                          className={"bk-campus-opt" + (office === item.id ? " is-on" : "")}
+                          aria-label={centerName(item.name)} aria-pressed={office === item.id}
+                          onClick={() => { if (office !== item.id) { setOffice(item.id); selectTime(""); } }}>
+                          <strong>{centerName(item.name)}</strong>
+                        </button>)}
+                      </div>
                     </fieldset>
                     <fieldset disabled={busy}>
                       <legend className="details-title booking-dates-title">选择日期</legend>
@@ -280,7 +243,7 @@ export default function StaffBooking() {
                     </fieldset>
                     <fieldset disabled={busy}>
                       <legend className="details-title booking-dates-title">选择时段</legend>
-                      {!office ? <p className="bk-help">请选择校区。</p> : loadingSlots ? <p className="bk-help" role="status">正在载入时段…</p> : null}
+                      {!office ? <p className="bk-help">请选择办公室后查看时段。</p> : loadingSlots ? <p className="bk-help" role="status">正在载入时段…</p> : null}
                       {slotError && <p className="bk-error" role="alert">{slotError} <button type="button" className="staff-link" onClick={() => setRefresh((n) => n + 1)}>重试</button></p>}
                       {slots.length > 0 && !slots.some((slot) => slot.is_available) && <p className="bk-empty">当天暂无可约时段，请选择其他日期。</p>}
                       <div className="bk-period-row">
@@ -310,41 +273,22 @@ export default function StaffBooking() {
                   <div className="staff-booking-review">
                     <fieldset className="staff-student" disabled={busy}>
                       <legend className="details-title booking-dates-title">学生信息</legend>
-                      {!front && !picked && <div className="staff-booking-actions">
-                        <label><input type="radio" name="student-kind" checked={!newStudent} onChange={() => setNewStudent(false)} /> 已有学生</label>
-                        <label><input type="radio" name="student-kind" checked={newStudent} onChange={() => setNewStudent(true)} /> 新学生</label>
-                      </div>}
-                      {newStudent ? <>
+                      {linkedCode ? (
+                        studentError ? <p className="bk-error" role="alert">{studentError}</p>
+                          : linkedStudent ? <div className="staff-selected-student">
+                            <strong>{linkedStudent.name}</strong>
+                            <p>{linkedStudent.student_code}{linkedStudent.school ? " · " + linkedStudent.school : ""}</p>
+                          </div> : <p className="bk-help" role="status">正在载入学生信息…</p>
+                      ) : (
                         <label className="bk-field">学生姓名
                           <input className="inp" ref={studentInput} value={name} onChange={(e) => setName(e.target.value)} maxLength={100} required />
                         </label>
-                        {front && <p className="bk-help">已有档案的学生，由导师从学生档案发起预约。</p>}
-                      </> : picked ? (
-                        <div className="staff-selected-student" ref={selectedStudent} tabIndex={-1}>
-                          <div><strong>{picked.name}</strong><p>{picked.student_code}{picked.school ? " · " + picked.school : ""}</p></div>
-                          <button className="staff-link" type="button" onClick={editStudent}>更换学生</button>
-                        </div>
-                      ) : <>
-                        <label className="bk-field">姓名或学生编号
-                          <input className="inp" ref={studentInput} autoComplete="off" value={query}
-                            onChange={(e) => { setHits([]); setQuery(e.target.value); }} onKeyDown={chooseSearchResult} />
-                        </label>
-                        {searching && <p className="bk-help" role="status">正在查找学生…</p>}
-                        {searchError && <p className="bk-error" role="alert">{searchError}</p>}
-                        {hits.length > 0 && <ul className="staff-search-results" aria-label="匹配学生">
-                          {hits.map((hit) => <li key={hit.student_code}>
-                            <button type="button" className="staff-hit" onClick={() => chooseStudent(hit)}>
-                              <strong>{hit.name}</strong><small>{hit.student_code}{hit.school ? " · " + hit.school : ""}</small>
-                            </button>
-                          </li>)}
-                        </ul>}
-                        {query.trim() && !searching && !searchError && !hits.length && <p className="bk-help">未找到可预约的学生。请核对编号，或选择「新学生」。</p>}
-                      </>}
+                      )}
                     </fieldset>
                     <section className="ticket staff-ticket" aria-labelledby="staff-summary-heading">
                       <h2 className="ticket-head" id="staff-summary-heading">本次预约</h2>
                       <dl>
-                        <dt>到访校区</dt><dd>{officeName || "待选择"}</dd>
+                        <dt>办公室</dt><dd>{officeName || "待选择"}</dd>
                         <dt>日期</dt><dd>{day ? md(day) + " " + wdOf(day) : "待选择"}</dd>
                         <dt>时段</dt><dd>{time || "待选择"}</dd>
                       </dl>

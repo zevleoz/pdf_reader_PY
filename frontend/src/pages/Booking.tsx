@@ -389,7 +389,6 @@ export default function Booking() {
   }, [isAdmin, showCancelled, locId, weekStart, cancelledRefresh]);
 
   const createParams = new URLSearchParams({ staff: "1", from: "calendar" });
-  if (locId) createParams.set("loc", String(locId));
   if (presetCode) createParams.set("student", presetCode);
   const actions = (
     <div className="flex flex-col items-start gap-1 md:items-end">

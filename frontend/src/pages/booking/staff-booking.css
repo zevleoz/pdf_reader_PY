@@ -57,35 +57,15 @@
   border-inline-start: 1px solid var(--hair);
   padding-inline-start: clamp(15px, 2.2vw, 30px);
 }
-.staff-booking .staff-booking-actions { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-bottom: 8px; }
-.staff-booking .staff-booking-actions label { display: flex; align-items: center; min-height: 36px; gap: 6px; }
-.staff-booking input[type=radio] { margin: 0; accent-color: var(--brand-deep); }
 .staff-booking .staff-selected-student {
-  display: flex;
-  align-items: start;
-  justify-content: space-between;
-  gap: 10px;
   padding: 10px 12px;
   background: var(--surface);
   border: 1px solid var(--hair);
   border-radius: 6px;
+  overflow-wrap: anywhere;
 }
 .staff-booking .staff-selected-student p { margin: 2px 0 0; color: var(--ink-2); font-size: 12px; }
-.staff-booking .staff-selected-student > div { min-width: 0; overflow-wrap: anywhere; }
 .staff-booking .staff-link { color: var(--brand-deep); text-decoration: underline; text-underline-offset: 3px; }
-.staff-booking .staff-selected-student .staff-link { white-space: nowrap; min-height: 32px; font-size: 13px; }
-.staff-booking .staff-search-results {
-  max-height: 170px;
-  overflow: auto;
-  margin-top: 6px;
-  border: 1px solid var(--hair);
-  border-radius: 6px;
-  background: var(--surface);
-}
-.staff-booking .staff-search-results li + li { border-top: 1px solid var(--hair); }
-.staff-booking .staff-hit { display: block; width: 100%; padding: 8px 12px; text-align: left; overflow-wrap: anywhere; }
-.staff-booking .staff-hit:hover { background: var(--brand-tint); }
-.staff-booking .staff-hit small { display: block; color: var(--ink-2); }
 
 .staff-booking .staff-ticket {
   display: block;
