@@ -246,7 +246,7 @@ export default function UserCreateForm({
         </div>
 
         <div className="grid gap-1.5">
-          <Label htmlFor="nf">飞书邮箱（可选）</Label>
+          <Label htmlFor="nf">飞书通讯录邮箱（可选）</Label>
           <Input
             id="nf"
             type="email"

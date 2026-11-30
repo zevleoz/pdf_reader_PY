@@ -105,7 +105,7 @@ def tenant_access_token(force_refresh: bool = False) -> str:
 
 
 def resolve_open_id(identifier: str) -> str:
-    """把飞书邮箱（或已填好的 open_id）解析为 open_id。"""
+    """使用飞书通讯录中的成员邮箱查询 open_id，也接受直接填写 ID。"""
     value = (identifier or "").strip()
     if not value:
         raise FeishuError("请输入飞书邮箱或 open_id")
@@ -122,7 +122,10 @@ def resolve_open_id(identifier: str) -> str:
         open_id = (item.get("user_id") or "").strip()
         if open_id:
             return open_id
-    raise FeishuError("找不到该邮箱对应的飞书成员，请确认是同一企业的账号，或直接填写 open_id（ou_ 开头）")
+    raise FeishuError(
+        "飞书未返回该邮箱的成员 ID。请核对通讯录成员资料中的「邮箱」及应用的通讯录权限范围，"
+        "或填写该成员在通知应用中的 Open ID（以 ou_ 开头）。"
+    )
 
 
 def send_text(open_id: str, text: str) -> Dict[str, Any]:

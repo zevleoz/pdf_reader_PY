@@ -512,7 +512,7 @@ export default function Users() {
               />
               <p id="ud-help" className="text-xs text-mute">
                 {dialog.kind === "feishu"
-                  ? `为「${dialog.user.display_name || dialog.user.username}」设置接收预约通知的企业飞书邮箱，也可输入以 ou_ 开头的 open_id。留空并保存可解绑。`
+                  ? `为「${dialog.user.display_name || dialog.user.username}」绑定预约通知。填写飞书通讯录成员资料中的「邮箱」，或填写该成员在通知应用中的 Open ID（以 ou_ 开头）。留空并保存可解绑。`
                   : "用于数据隔离。取消不会发送请求。"}
               </p>
             </div>
