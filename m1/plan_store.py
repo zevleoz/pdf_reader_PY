@@ -424,7 +424,7 @@ def create_plan(student_id: int, *, prep_id=None, report_id=None,
                 block_no: int, period_start: str, period_end: str,
                 credits: str = "", sessions: int = 3,
                 wb_grade: Optional[int] = None, created_by=None,
-                source_mode="report") -> Dict[str, Any]:
+                source_mode="report", unified=False, authorized_report_rev=None) -> Dict[str, Any]:
     """新建计划（D2/D7）。报告有 AI 草稿即可，Block 不能重复，课次固定 3。"""
     if isinstance(sessions, bool) or int(sessions) != 3:
         raise ValueError("本轮计划课次固定为 3 节")
@@ -445,6 +445,9 @@ def create_plan(student_id: int, *, prep_id=None, report_id=None,
         prep = store.get_prep(prep_id)
         if not prep or int(prep["student_id"]) != int(student_id):
             raise ValueError("学生与会前准备不匹配")
+        if unified and (report.get("status") not in rstore.OFFICIAL_STATUSES
+                        or type(authorized_report_rev) is not int or report["rev"] != authorized_report_rev):
+            raise ValueError("请选择已审核并允许用于教学的报告版本")
         if not report_ready(report):
             raise ValueError("会后报告还没有生成 AI 草稿")
         version_id = report_version_id or report.get("current_version_id")
@@ -477,6 +480,8 @@ def create_plan(student_id: int, *, prep_id=None, report_id=None,
             credits=str(credits or "").strip()[:20], sessions=3,
             wb_grade=int(wb_grade) if wb_grade is not None else None,
             inputs=_dumps({
+                **({"development_schema": 2, "authorized_report_rev": authorized_report_rev}
+                   if unified else {}),
                 "strengths": _field(""), "needs": _field(""),
                 "context": _field(""), "interests": _field(""),
                 "read_at": datetime.utcnow().isoformat(),
@@ -587,7 +592,7 @@ def save_inputs_ai(plan_id: int, values: Dict[str, Any], *, expected_rev=None,
             raise NotFound("发展计划不存在")
         inputs = _loads(plan.get("inputs"), {}) or {}
         report = rstore.get_report_by_id(plan["report_id"]) if plan.get("report_id") else None
-        for key in ("strengths", "needs", "context", "interests"):
+        for key in ("strengths", "needs", "context", "interests", "age"):
             if key in values:
                 inputs[key] = _field(values.get(key), "ai")
         inputs["read_at"] = datetime.utcnow().isoformat()
@@ -602,7 +607,7 @@ def save_inputs_ai(plan_id: int, values: Dict[str, Any], *, expected_rev=None,
         _ensure_editable(row)
         inputs = _loads(row.inputs, {}) or {}
         report = rstore.get_report_by_id(row.report_id) if row.report_id else None
-        for key in ("strengths", "needs", "context", "interests"):
+        for key in ("strengths", "needs", "context", "interests", "age"):
             if key in values:
                 inputs[key] = _field(values.get(key), "ai")
         inputs["read_at"] = datetime.utcnow().isoformat()
@@ -621,7 +626,7 @@ def save_inputs(plan_id: int, rev: int, values: Dict[str, Any]) -> Dict[str, Any
     """导师改四个字段：文字有变化的标为 ``edited``。"""
     if not isinstance(values, dict):
         raise ValueError("inputs 必须是对象")
-    unknown = set(values) - {"strengths", "needs", "context", "interests"}
+    unknown = set(values) - {"strengths", "needs", "context", "interests", "age", "source_notes"}
     if unknown:
         raise ValueError("不支持的字段：%s" % "、".join(sorted(unknown)))
     with Session(_engine()) as sess:
@@ -631,7 +636,7 @@ def save_inputs(plan_id: int, rev: int, values: Dict[str, Any]) -> Dict[str, Any
         _ensure_editable(row)
         _check_rev(row, rev)
         inputs = _loads(row.inputs, {}) or {}
-        for key in ("strengths", "needs", "context", "interests"):
+        for key in ("strengths", "needs", "context", "interests", "age", "source_notes"):
             if key not in values:
                 continue
             incoming = _field(values.get(key), "edited")
@@ -1014,11 +1019,48 @@ def report_state(plan_or_id) -> Dict[str, Any]:
     }
 
 
+def development_signature(plan, file_ids):
+    inputs = plan["inputs"]
+    return _report_fingerprint({
+        "age": (inputs.get("age") or {}).get("text") or plan.get("grade"),
+        "basis": [inputs.get(k) for k in ("needs", "strengths", "interests")],
+        "goals": [{k: g.get(k) for k in ("code", "goal", "start", "expected")} for g in plan["goals"]],
+        "notes": plan["personal"].get("notes", ""), "files": file_ids,
+    })
+
+
+def require_confirmed_input(plan):
+    if (plan.get("inputs") or {}).get("development_schema") != 2:
+        return
+    file_ids = [row["id"] for row in list_files(plan["id"])]
+    if plan["inputs"].get("confirmed_signature") != development_signature(plan, file_ids):
+        raise StatusError("教学输入有改动，请返回资料与目标，统一确认并生成")
+
+
+def development_blockers(plan):
+    inputs = plan["inputs"]
+    errors = []
+    if not ((inputs.get("age") or {}).get("text") or plan.get("grade") or "").strip():
+        errors.append("请补充年龄或年级")
+    if not (inputs.get("needs") or {}).get("text", "").strip():
+        errors.append("请补充当前阻碍与发展需求")
+    goals = plan.get("goals") or []
+    if not 1 <= len(goals) <= 3:
+        errors.append("请选择 1–3 项 R4 能力")
+    for g in goals:
+        for key, label in (("goal", "发展目标"), ("start", "当前起点"), ("expected", "预期进展")):
+            if not (g.get(key) or {}).get("text", "").strip():
+                errors.append(g["code"] + " 请补充" + label)
+    return errors
+
+
 def generate_blockers(plan_or_id, *, use_old_report: bool = False) -> List[str]:
     """生成前的规则（DP1 §3）；返回可直接给导师看的提示，空列表表示可以生成。"""
     plan = plan_or_id if isinstance(plan_or_id, dict) else get_plan(plan_or_id)
     if not plan:
         raise NotFound("发展计划不存在")
+    if (plan.get("inputs") or {}).get("development_schema") == 2:
+        return development_blockers(plan)
     blockers: List[str] = []
     goals = plan.get("goals") or []
     if not 1 <= len(goals) <= 3:
@@ -1047,12 +1089,14 @@ def generate_blockers(plan_or_id, *, use_old_report: bool = False) -> List[str]:
     return blockers
 
 
-def begin_generation(plan_id: int, part: str = "internal") -> str:
+def begin_generation(plan_id: int, part: str = "internal", *, confirm_rev=None, actor_id=None) -> str:
     """进入生成中，返回原状态（失败时还原用）。"""
     if part not in PARTS:
         raise ValueError("未知版本类型：%s" % part)
+    from m1 import plan_collaboration as collab
     with Session(_engine()) as sess:
-        plan = sess.get(M1Plan, int(plan_id))
+        collab._writer(sess)
+        plan = collab._lock_plan(sess, plan_id)
         if plan is None:
             raise NotFound("发展计划不存在")
         if part == "internal":
@@ -1060,6 +1104,27 @@ def begin_generation(plan_id: int, part: str = "internal") -> str:
                 raise StatusError("生成任务已在进行中")
             if plan.status not in ("inputs", "review"):
                 raise StatusError("内部版已批准，请先重新打开")
+            if confirm_rev is not None:
+                _check_rev(plan, confirm_rev)
+                view = _plan_row(sess, plan)
+                rows = sess.scalars(select(M1PlanFile).where(M1PlanFile.plan_id == plan.id)
+                                    .order_by(M1PlanFile.id)).all()
+                errors = development_blockers(view)
+                if any(not (f.text or "").strip() for f in rows):
+                    errors.append("附件没有可读文字，请更换文件或粘贴内容")
+                if errors:
+                    raise StatusError("；".join(errors))
+                inputs = view["inputs"]
+                file_ids = [f.id for f in rows]
+                inputs["confirmed_signature"] = development_signature(view, file_ids)
+                inputs["confirmed_request"] = {"notes": view["personal"].get("notes", ""),
+                                               "file_ids": file_ids}
+                inputs["confirmed_by"] = actor_id
+                plan.inputs = _dumps(inputs)
+                plan.goals = _dumps([dict(g, locked=True) for g in view["goals"]])
+                from m1.plan_collaboration import bump_section_in_session
+                for section in ("inputs", "goals"):
+                    bump_section_in_session(sess, plan.id, section, actor_id)
             previous = plan.status
             plan.status = "generating"
         else:
@@ -1240,8 +1305,12 @@ def plan_upload_dir(plan_id: int) -> Path:
 def add_file(plan_id: int, *, filename: str, stored_path: str = "", text: str = "",
              text_status: str = "ok", size: int = 0, created_by=None) -> Dict[str, Any]:
     with Session(_engine()) as sess:
-        if sess.get(M1Plan, int(plan_id)) is None:
+        plan = sess.get(M1Plan, int(plan_id))
+        if plan is None:
             raise NotFound("发展计划不存在")
+        if (_loads(plan.inputs, {}) or {}).get("development_schema") == 2:
+            _ensure_editable(plan)
+            _bump(plan)
         row = M1PlanFile(plan_id=int(plan_id), filename=filename or "",
                          stored_path=stored_path or "", text=text or "",
                          text_status=text_status if text_status in (
@@ -1280,6 +1349,10 @@ def delete_file(file_id: int) -> Dict[str, Any]:
         row = sess.get(M1PlanFile, int(file_id))
         if row is None:
             raise NotFound("文件不存在")
+        plan = sess.get(M1Plan, row.plan_id)
+        if plan and (_loads(plan.inputs, {}) or {}).get("development_schema") == 2:
+            _ensure_editable(plan)
+            _bump(plan)
         data = {"id": row.id, "plan_id": row.plan_id, "stored_path": row.stored_path}
         sess.delete(row)
         sess.commit()
@@ -1659,7 +1732,7 @@ def _next_block(sess: Session, student_id: int) -> int:
     return max([int(value or 0) for value in used] or [0]) + 1
 
 
-def eligible_students(user=None, source_mode="report") -> List[Dict[str, Any]]:
+def eligible_students(user=None, source_mode="report", unified=False, authorized_report_rev=None) -> List[Dict[str, Any]]:
     """为所选创建方式列出可选学生和下一个 Block。"""
     if source_mode == "mentor_inputs":
         u = store._user_dict(user)
@@ -1689,7 +1762,7 @@ def eligible_students(user=None, source_mode="report") -> List[Dict[str, Any]]:
     chosen: Dict[int, Dict[str, Any]] = {}
     for prep in preps:
         found = statuses.get(prep["id"]) or {}
-        if not report_ready(found):
+        if found.get("status") not in rstore.OFFICIAL_STATUSES:
             continue
         if int(prep["student_id"]) in chosen:
             continue
@@ -1712,6 +1785,7 @@ def eligible_students(user=None, source_mode="report") -> List[Dict[str, Any]]:
                 "school": getattr(student, "school", "") or "",
                 "prep_id": prep["id"],
                 "report_id": report["id"],
+                "report_rev": report["rev"],
                 "report_version_id": report.get("current_version_id"),
                 "mentor_user_id": prep.get("mentor_user_id"),
                 "mentor_name": prep.get("mentor_name") or "",
@@ -1794,7 +1868,9 @@ def next_action(plan):
                   'confirmed': 'export_parent', 'exported': 'view_parent'}.get(plan['parent_status'], 'generate_parent')
         return {'action': action, 'href': '/api/m1/plans/%d' % plan['id']}
     blockers = generate_blockers(plan)
-    if plan.get('source_mode') == 'mentor_inputs' and (not plan['brief_revision'] or plan['brief_confirmed_revision'] != plan['brief_revision']):
+    if (plan.get("inputs") or {}).get("development_schema") == 2:
+        action = 'complete_inputs_and_goals' if blockers else 'confirm_and_generate'
+    elif plan.get('source_mode') == 'mentor_inputs' and (not plan['brief_revision'] or plan['brief_confirmed_revision'] != plan['brief_revision']):
         action = 'confirm_brief' if plan['brief_revision'] else 'supply_brief'
     elif blockers:
         action = 'complete_inputs_and_goals'

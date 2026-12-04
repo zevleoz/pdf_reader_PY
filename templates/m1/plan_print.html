@@ -19,6 +19,7 @@
   <article class="a4 notion{% if plan.status != 'approved' %} draftmark{% endif %}">
     {% if plan.status != 'approved' %}<span class="pp-sr">草稿</span>{% endif %}
     {% set doc = internal.doc %}
+    {% set unified = plan.inputs.get("development_schema") == 2 %}
     {% set grade_label = grade_text or '—' %}
     <h1>{{ plan.student_name }} · 情绪力阶段发展与教学计划（内部版）</h1>
     <table>
@@ -27,9 +28,9 @@
       <tr><th>阶段周期</th><td>{{ period }}</td><th>Block / 学分 / 课次</th><td>Block {{ plan.block_no }} · {{ plan.credits }} · 3 节</td></tr>
     </table>
 
-    <h2>A｜学生当前状态</h2>
+    <h2>A｜{{ "发展依据" if unified else "学生当前状态" }}</h2>
     {% set inputs = plan.inputs or {} %}
-    {% if plan.source_mode == 'mentor_inputs' %}
+    {% if plan.source_mode == 'mentor_inputs' and not unified %}
       {% set brief = plan.teaching_brief or {} %}
       {% for key, label in [('learning_need', '学习需要'), ('current_situation', '当前情境'), ('current_response', '当前反应')] %}
         {% set entry = brief.get(key) or {} %}
@@ -40,7 +41,7 @@
       <p class="mu">直接创建：学生资料来自导师填写或上传的材料。</p>
       {% endif %}
     {% elif (inputs.get('strengths') or {}).get('text') or (inputs.get('needs') or {}).get('text') or (inputs.get('context') or {}).get('text') or (inputs.get('interests') or {}).get('text') %}
-      {% for key, label in [('strengths', '可利用的积极资源'), ('needs', '主要发展需求'), ('context', '关键生活情境'), ('interests', '兴趣与学习偏好')] %}
+      {% for key, label in ([('needs', '当前阻碍与发展需求'), ('strengths', '优势资源'), ('interests', '兴趣与学习偏好')] if unified else [('strengths', '可利用的积极资源'), ('needs', '主要发展需求'), ('context', '关键生活情境'), ('interests', '兴趣与学习偏好')]) %}
       <p><b>{{ label }}：</b>{{ (inputs.get(key) or {}).get('text') or '—' }}</p>
       {% endfor %}
     {% else %}
@@ -57,7 +58,7 @@
       </tbody>
     </table>
 
-    {% if plan.source_mode != 'mentor_inputs' %}
+    {% if plan.source_mode != 'mentor_inputs' and not unified %}
     <h2>C｜个性化需求总结</h2>
     <p>{{ (personal.summary or {}).get('text') or '—' }}</p>
     {% endif %}

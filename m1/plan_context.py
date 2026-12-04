@@ -39,8 +39,33 @@ def approved_brief(plan):
             if value.get('use_for_teaching') and value.get('text')}
 
 
+def authorized_report_doc(plan):
+    if plan.get("source_mode") == "mentor_inputs":
+        return {}
+    report, version, _ = report_store.print_snapshot(
+        plan["prep_id"], expected_rev=plan["inputs"]["authorized_report_rev"],
+        version_id=plan["report_version_id"])
+    if not report or report["status"] not in report_store.OFFICIAL_STATUSES or not version:
+        raise ValueError("没有可用于教学的已审核报告版本")
+    return version.get("doc") or {}
+
+
 def build_context(plan, *, extraction=False):
     direct = plan.get('source_mode') == 'mentor_inputs'
+    inputs = plan.get("inputs") or {}
+    if inputs.get("development_schema") == 2:
+        doc = {}
+        if not direct and extraction:
+            doc = authorized_report_doc(plan)
+        confirmed = inputs.get("confirmed_request") or {}
+        request = {"notes": confirmed.get("notes", ""), "attachments": []}
+        for file_id in confirmed.get("file_ids", []):
+            row = plan_store.get_file(file_id)
+            if row and row["plan_id"] == plan["id"]:
+                request["attachments"].append(row["text"])
+        return {"report_doc": doc, "age_or_grade": (inputs.get("age") or {}).get("text") or plan.get("grade"),
+                "personalization_request": request,
+                "session_durations": plan["session_durations"]}
     brief = approved_brief(plan)
     context = {'source_mode': plan.get('source_mode', 'report'), 'teaching_brief': brief,
                'session_durations': plan.get('session_durations', [60, 60, 60])}

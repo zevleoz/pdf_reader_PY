@@ -1,0 +1,28 @@
+<section class="development-input" aria-labelledby="developmentHeading">
+  <h3 class="h2" id="developmentHeading">发展依据<small lang="en">Development Input</small></h3>
+  {% if direct and step1_editable %}
+  <details class="source-import"><summary>从文字或资料起草</summary>
+    <label for="sourceNotes">粘贴学生情况或沟通记录</label>
+    <textarea class="ta" id="sourceNotes" data-input="source_notes" rows="4">{{ (plan.inputs.get('source_notes') or {}).get('text', '') }}</textarea>
+    <p class="hint">也可在下方上传资料，再提取发展依据。已手动修改的字段会保留。</p>
+    <button type="button" class="btn s" id="reextractBtn">提取发展依据</button>
+  </details>
+  {% elif step1_editable %}
+  <button type="button" class="btn s" id="reextractBtn">重新读取已授权的审核版报告</button>
+  {% endif %}
+  {% for key, label, example in [
+    ('age', '年龄或年级', '例如：13 岁，或初一'),
+    ('needs', '当前阻碍与发展需求', '在哪些情境下遇到困难？学生通常如何应对，希望练习什么？'),
+    ('strengths', '优势资源', '已有的能力、有效做法或可借助的支持'),
+    ('interests', '兴趣与学习偏好', '喜欢的主题、互动方式或学习节奏')] %}
+  {% set field = plan.inputs.get(key) or {} %}
+  <label for="development-{{ key }}">{{ label }} <small>{{ '必填' if key in ('age', 'needs') else '选填' }}</small></label>
+  {% if key == 'age' %}
+  <input class="inp" id="development-age" data-input="age" value="{{ field.get('text') or plan.grade or '' }}"
+         placeholder="{{ example }}"{% if not step1_editable %} disabled{% endif %}>
+  {% else %}
+  <textarea class="ta" id="development-{{ key }}" data-input="{{ key }}" data-src="{{ field.src or 'ai' }}"
+            rows="3" placeholder="{{ example }}"{% if not step1_editable %} disabled{% endif %}>{{ field.get('text', '') }}</textarea>
+  {% endif %}
+  {% endfor %}
+</section>

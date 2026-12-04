@@ -202,11 +202,14 @@ def test_eligible_source_modes(client, m1db):
     assert bad.status_code == 400
 
 
-def test_create_report_plan_and_validation(client, m1db):
-    prep, report = _drafted_prep(m1db)
+def test_create_report_plan_and_validation(client, m1db, monkeypatch):
+    monkeypatch.setattr("m1.plan_jobs.launch_job", lambda *a, **kw: "a" * 32)
+    prep, report = _published_prep(m1db)
     _mentor(client, m1db)
     payload = {"student_id": m1db.student_id, "prep_id": prep["id"], "block_no": 1,
                "period_start": "2026-11-17", "period_end": "2026-12-15", "wb_grade": 9}
+    assert client.post("/api/m1/plans", json=payload).status_code == 400
+    payload["authorized_report_rev"] = report["rev"]
     res = client.post("/api/m1/plans", json=payload)
     assert res.status_code == 201, res.get_json()
     plan = res.get_json()["plan"]

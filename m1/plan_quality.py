@@ -10,6 +10,9 @@ def text(value):
 
 def grounding_refs(plan):
     refs = {'brief.' + key: value for key, value in approved_brief(plan).items()}
+    if (plan.get('inputs') or {}).get('development_schema') == 2:
+        return {'inputs.' + k: {'text': text(v)} for k, v in plan['inputs'].items()
+                if k in ('strengths', 'needs', 'interests') and text(v)}
     if plan.get('source_mode') != 'mentor_inputs':
         refs.update({'inputs.' + key: {'text': text(value), 'provenance': 'report',
                                      'source_ref': str(plan.get('report_version_id') or '')}

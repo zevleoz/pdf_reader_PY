@@ -271,8 +271,8 @@ def api_plan_create():
     if int(prep["student_id"]) != student_id:
         return _err("学生与会前准备不匹配", 400)
     report = rstore.get_report(prep_id)
-    if not pstore.report_ready(report):
-        return _err("会后报告还没有生成 AI 草稿", 409)
+    if not report or report["status"] not in rstore.OFFICIAL_STATUSES:
+        return _err("会后报告尚未审核通过", 409)
     grade = body.get("wb_grade")
     if grade in (None, ""):
         grade = pstore.parse_wb_grade(prep.get("grade") or "")
@@ -289,11 +289,17 @@ def api_plan_create():
         period_start=str(body.get("period_start") or ""),
         period_end=str(body.get("period_end") or ""),
         credits=str(body.get("credits") or ""),
-        sessions=3, wb_grade=grade, created_by=_user_id()))
+        sessions=3, wb_grade=grade, created_by=_user_id(), unified=True,
+        authorized_report_rev=body.get("authorized_report_rev")))
     if error:
         return error
     _audit("m1.plan_create", plan)
-    return jsonify({"ok": True, "plan": plan}), 201
+    from m1 import plan_jobs
+    try:
+        read_job = plan_jobs.launch_job(plan["id"], "plan_inputs", actor_id=_user_id(), expected_rev=plan["rev"])
+    except (OSError, plan_jobs.JobLaunchError):
+        read_job = None
+    return jsonify({"ok": True, "plan": plan, "read_job": read_job}), 201
 
 
 # ---------------------------------------------------------------------------
@@ -360,7 +366,7 @@ def api_plan_inputs(plan_id: int):
         return _err("缺少 rev", 400)
     values = body.get("inputs")
     if not isinstance(values, dict):
-        values = {key: body[key] for key in ("strengths", "needs", "context", "interests")
+        values = {key: body[key] for key in ("strengths", "needs", "context", "interests", "age", "source_notes")
                   if key in body}
     updated, error = _legacy_section(plan, "inputs", values, body)
     if error:
@@ -426,9 +432,12 @@ def api_plan_file_upload(plan_id: int):
     target_dir.mkdir(parents=True, exist_ok=True)
     stored = target_dir / ("%s%s" % (uuid.uuid4().hex[:16], ext))
     stored.write_bytes(data)
-    saved = pstore.add_file(plan["id"], filename=filename, stored_path=str(stored),
+    saved, error = _run(lambda: pstore.add_file(plan["id"], filename=filename, stored_path=str(stored),
                             text=text, text_status=sources._text_status(text),
-                            size=len(data), created_by=_user_id())
+                            size=len(data), created_by=_user_id()))
+    if error:
+        stored.unlink(missing_ok=True)
+        return error
     _audit("plan.file", plan, file_id=saved["id"], filename=filename)
     public = {key: saved[key] for key in ("id", "filename", "text_status", "size",
                                           "created_at")}
@@ -443,7 +452,9 @@ def api_plan_file_delete(file_id: int):
     plan, error = _plan_or_error(info["plan_id"], edit=True)
     if error:
         return error
-    removed = pstore.delete_file(file_id)
+    removed, error = _run(lambda: pstore.delete_file(file_id))
+    if error:
+        return error
     _remove_stored_file(removed.get("stored_path"), plan["id"])
     _audit("plan.file_delete", plan, file_id=file_id)
     return jsonify({"ok": True})
@@ -654,11 +665,13 @@ def _start_job(plan: dict, kind: str, *, part: str | None = None, **kwargs):
     reserved_id = None
     previous = None
     if scope:
+        confirm_rev = kwargs.pop("confirm_rev", None)
         try:
             reserved_id, previous = job_attempts.reserve(
-                scope, plan["id"], lambda: pstore.begin_generation(plan["id"], part),
+                scope, plan["id"], lambda: pstore.begin_generation(plan["id"], part,
+                    confirm_rev=confirm_rev, actor_id=_user_id()),
                 plan_id=plan["id"], kind=kind)
-        except (pstore.StatusError, job_attempts.AttemptConflict) as exc:
+        except (pstore.RevConflict, pstore.StatusError, job_attempts.AttemptConflict) as exc:
             return _err(str(exc), 409)
     try:
         job_id = plan_jobs.launch_job(
@@ -711,6 +724,10 @@ def api_plan_generate(plan_id: int):
             return _err('缺少整数 rev', 400)
         if body['rev'] != plan['rev']:
             return _err('计划已在别处更新，请刷新后重试', 409, rev=plan['rev'])
+    if plan["inputs"].get("development_schema") == 2:
+        if body.get("confirm_inputs") is not True or type(body.get("rev")) is not int:
+            return _err("请统一确认教学依据、目标与特别需求", 400)
+        return _start_job(plan, "plan_generate", part="internal", confirm_rev=body["rev"])
     use_old_report = bool(body.get("use_old_report"))
     blockers = pstore.generate_blockers(plan, use_old_report=use_old_report)
     if blockers:
@@ -800,7 +817,13 @@ def _goal_display(plan: dict):
 def _read_goal_chips(plan: dict):
     used = {item.get("code") for item in plan.get("goals") or []}
     version = None
-    if plan.get("report_version_id"):
+    if (plan.get("inputs") or {}).get("development_schema") == 2:
+        from m1.plan_context import authorized_report_doc
+        try:
+            version = {"doc": authorized_report_doc(plan)}
+        except (ValueError, rstore.RevConflict):
+            return []
+    elif plan.get("report_version_id"):
         try:
             version = rstore.get_version(int(plan["report_version_id"]))
         except Exception:
@@ -1069,7 +1092,7 @@ def _plan_page_context(plan: dict) -> dict:
         "blockers": blockers,
         "report": report,
         "y4_date": _day(student.get("y4_date")),
-        "grade_text": student.get("grade") or "",
+        "grade_text": (plan["inputs"].get("age") or {}).get("text") or student.get("grade") or "",
         "personal": personal,
         "files": pstore.list_files(plan["id"]),
         "wb_installed": pstore._wb_installed(),
@@ -1223,7 +1246,7 @@ def page_plan_session_print(plan_id: int, session_no: int):
         missing_goal_codes=missing_codes,
         has_goal_reference=has_reference,
         show_session_goals=True,
-        grade_text=plan.get("grade") or "",
+        grade_text=(plan["inputs"].get("age") or {}).get("text") or plan.get("grade") or "",
         period=_period(plan),
         source_labels=plan_kb.source_labels(),
         block_review=plan_kb.block_review(),
@@ -1282,7 +1305,7 @@ def _create_direct(body):
         student_id, source_mode='mentor_inputs', mentor_user_id=mentor_id,
         block_no=body['block_no'], period_start=body.get('period_start', ''),
         period_end=body.get('period_end', ''), credits=body.get('credits', ''),
-        sessions=body.get('sessions', 3), wb_grade=body.get('wb_grade'), created_by=_user_id()))
+        sessions=body.get('sessions', 3), unified=True, wb_grade=body.get('wb_grade'), created_by=_user_id()))
     if error:
         return error
     _audit('m1.plan_create', plan, source_mode='mentor_inputs')

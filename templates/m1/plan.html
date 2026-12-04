@@ -24,6 +24,7 @@
 {%- endmacro %}
 
 {% set st = plan.status %}
+{% set unified = (plan.inputs or {}).get('development_schema') == 2 %}
 {% set direct = plan.source_mode == 'mentor_inputs' %}
 {% set collab_team = page_state.collaboration.team %}
 {% set co_mentors = collab_team.co_mentors if collab_team else [] %}
@@ -66,7 +67,7 @@
 <div class="plan-page" id="m1Plan" data-plan-id="{{ plan.id }}" data-status="{{ st }}"
      data-default-step="{{ default_step }}" data-job-id="{{ job_id or '' }}"
      data-step1="{{ 1 if step1_editable else 0 }}" data-step2="{{ 1 if step2_editable else 0 }}"
-     data-can-edit="{{ 1 if can_edit else 0 }}" data-source-mode="{{ plan.source_mode }}">
+     data-unified="{{ 1 if unified else 0 }}" data-can-edit="{{ 1 if can_edit else 0 }}" data-source-mode="{{ plan.source_mode }}">
 
   <div class="head th">
     <div>
@@ -93,7 +94,9 @@
   <div class="wk2 plan-step" data-panel="inputs"{% if default_step != 'inputs' %} hidden{% endif %} style="margin-top:22px">
     <div style="min-width:0">
 
-      <h3 class="h2">基本信息<small>新建时填写，可以改</small></h3>
+      {% if unified %}
+      <details class="plan-settings"><summary>课次与阶段设置 <small>{{ durations|length }} 节 · 合计 {{ durations|sum }} 分钟</small></summary>
+      {% else %}<h3 class="h2">基本信息<small>新建时填写，可以改</small></h3>{% endif %}
       <div class="fm" style="margin-bottom:24px">
         <label>Block<input class="inp" id="hdrBlock" value="{{ plan.block_no }}" inputmode="numeric"{% if not step1_editable %} disabled{% endif %}></label>
         <label>阶段周期
@@ -119,11 +122,14 @@
         <span class="dur-total" id="durTotal">合计 {{ durations|sum }} 分钟</span>
       </div>
 
-      {% if direct %}
+      {% if unified %}
+      </details>
+      {% include "m1/_development_input.html" %}
+      {% elif direct %}
       {% include "m1/_direct_inputs.html" %}
       {% endif %}
 
-      {% if not direct %}
+      {% if not direct and not unified %}
       <h3 class="h2">学生资料<small>从会后报告提取</small></h3>
       <div class="src">
         <span><b>会后报告<span class="req">必需</span></b><span class="how">平台自动读取</span></span>
@@ -155,7 +161,7 @@
           <span class="r">{% if step1_editable %}<button class="btn s g" id="reextractBtn">重新提取</button>{% endif %}</span>
         </div>
         <dl>
-          {% for key, label in [('strengths', '可利用的积极资源'), ('needs', '主要发展需求'), ('context', '关键生活情境'), ('interests', '兴趣与学习偏好')] %}
+          {% for key, label in ([('needs', '当前阻碍与发展需求'), ('strengths', '优势资源'), ('interests', '兴趣与学习偏好')] if unified else [('strengths', '可利用的积极资源'), ('needs', '主要发展需求'), ('context', '关键生活情境'), ('interests', '兴趣与学习偏好')]) %}
           {% set item = plan.inputs.get(key) or {} %}
           <dt>{{ label }}{% if item.src == 'ai' %}<span class="ai" data-ai="{{ key }}">AI</span>{% endif %}</dt>
           <dd><span class="pf block"{% if step1_editable %} contenteditable="true" spellcheck="false"{% endif %} data-input="{{ key }}" data-src="{{ item.src or 'ai' }}">{{ item.text or '' }}</span>
@@ -167,7 +173,7 @@
       </div>
       {% endif %}
 
-      <h3 class="h2" style="margin-top:28px">已确认的发展目标<small>1–3 项，通常 1–2 项</small></h3>
+      <h3 class="h2" style="margin-top:28px">已确认的发展目标<small>Confirmed Development Goals · 1–3 项</small></h3>
       {% if read_goals and not direct %}
       <div class="chips" style="margin:0 0 12px">
         <span class="mu" style="font-size:12.5px">会后报告的阶段发展重点：</span>
@@ -187,11 +193,12 @@
       <div class="gcard" data-goal-card="{{ g.code }}">
         <div class="gt">
           <span class="chip"><code>{{ g.code }}</code>{{ g.name }}</span>
-          <span class="st {{ 's0' if g.locked else 'sn' }}">{{ '已锁定' if g.locked else '未锁定' }}</span>
+          {% if not unified %}<span class="st {{ 's0' if g.locked else 'sn' }}">{{ '已锁定' if g.locked else '未锁定' }}</span>{% endif %}
           <span class="r">
             {% if step1_editable %}
               <button class="btn s" data-fill-goal="{{ g.code }}">AI 补全 / 重试</button>
-              {% if g.locked %}<button class="btn s g" data-lock="{{ g.code }}" data-locked="0">解锁</button>
+              {% if unified %}<button type="button" class="btn s g" data-remove-goal="{{ g.code }}">移除目标</button>
+              {% elif g.locked %}<button class="btn s g" data-lock="{{ g.code }}" data-locked="0">解锁</button>
               {% else %}<button class="btn s" data-lock="{{ g.code }}" data-locked="1">锁定</button>{% endif %}
             {% endif %}
           </span>
@@ -201,16 +208,16 @@
           <dd><span class="pf block gtext"{% if step1_editable %} contenteditable="true" spellcheck="false" role="textbox" aria-multiline="true" aria-label="{{ g.code }} 发展目标" data-placeholder="写这一项的发展目标（必填）"{% endif %} data-goal-text="{{ g.code }}" data-multiline="1"{% if step1_editable and g.locked and not (g.goal_text or '').strip() %} data-missing="1"{% endif %}>{{ g.goal_text }}</span>
             {%- if step1_editable %}<span class="gwarn" data-goal-warn="{{ g.code }}"{% if not (g.locked and not (g.goal_text or '').strip()) %} hidden{% endif %}>还没写发展目标，生成前要补上。</span>{% endif %}</dd>
           <dt>当前起点{% if g.start.src == 'ai' %}<span class="ai" data-goal-ai="{{ g.code }}-start">AI</span>{% endif %}</dt>
-          <dd data-goal-field="{{ g.code }}-start"><span class="pf block"{% if step1_editable %} contenteditable="true" spellcheck="false" aria-multiline="true"{% endif %} data-goal-value="{{ g.code }}-start" data-multiline="1">{{ g.start.text }}</span></dd>
+          <dd data-goal-field="{{ g.code }}-start"><span class="pf block"{% if step1_editable %} contenteditable="true" spellcheck="false" aria-multiline="true"{% endif %} aria-label="{{ g.code }} 当前起点" data-goal-value="{{ g.code }}-start" data-multiline="1">{{ g.start.text }}</span></dd>
           <dt>阶段预期进展{% if g.expected.src == 'ai' %}<span class="ai" data-goal-ai="{{ g.code }}-expected">AI</span>{% endif %}</dt>
-          <dd data-goal-field="{{ g.code }}-expected"><span class="pf block"{% if step1_editable %} contenteditable="true" spellcheck="false" aria-multiline="true"{% endif %} data-goal-value="{{ g.code }}-expected" data-multiline="1">{{ g.expected.text }}</span></dd>
+          <dd data-goal-field="{{ g.code }}-expected"><span class="pf block"{% if step1_editable %} contenteditable="true" spellcheck="false" aria-multiline="true"{% endif %} aria-label="{{ g.code }} 预期进展" data-goal-value="{{ g.code }}-expected" data-multiline="1">{{ g.expected.text }}</span></dd>
         </dl>
       </div>
       {% endfor %}
 
       {% if step1_editable and goals|length < 3 %}
       {% set chosen = goals|map(attribute='code')|list %}
-      <select class="selx" id="addGoal" style="width:100%">
+      <select class="selx" id="addGoal" aria-label="选择 R4 能力" style="width:100%">
         <option value="">＋ 添加第 {{ goals|length + 1 }} 项目标（从 18 项 R4 能力中选）…</option>
         {% for dim in dims %}
         <optgroup label="{{ dim.id }} {{ dim.zh }}">
@@ -223,13 +230,13 @@
       {% endif %}
       <p class="hint" style="margin:6px 0 0">导师选择能力；AI 起草“发展目标”“当前起点”和“阶段预期进展”，由导师编辑并确认。</p>
 
-      {% if not direct %}
-      <h3 class="h2" style="margin-top:28px">个性化需求<small>可选</small></h3>
+      {% if unified or not direct %}
+      <h3 class="h2" style="margin-top:28px">个性化关注与特别需求<small>Personalization Request · 可选</small></h3>
       <div class="src">
         <span><b>家长关注点 · 学生意愿 · 生活情境 · 导师要求</b><span class="how">{{ '粘贴文字或上传会议记录' if step1_editable else '导师粘贴的文字或上传的会议记录' }}</span></span>
         <span class="r"><span class="st s0">{{ '已提供' if (personal.notes or files) else '未提供' }}</span></span>
         <span class="ex">
-          <textarea class="ta" id="personalNotes" aria-label="个性化需求" placeholder="粘贴和家长、学生或学校沟通时记下的需求…"{% if not step1_editable %} disabled{% endif %}>{{ personal.notes or '' }}</textarea>
+          <textarea class="ta" id="personalNotes" aria-label="个性化需求" placeholder="学生意愿、家长诉求、近期事件，以及教学中必须遵守的限制或避开的话题…"{% if not step1_editable %} disabled{% endif %}>{{ personal.notes or '' }}</textarea>
           <div id="fileList">
             {% for f in files %}
             <div class="file" data-file="{{ f.id }}">
@@ -240,7 +247,7 @@
             {% endfor %}
           </div>
           {% if step1_editable %}
-          <label class="btn s" style="display:inline-flex;margin-top:6px">上传会议记录
+          <label class="btn s" style="display:inline-flex;margin-top:6px">上传相关资料
             <input type="file" id="fileInput" accept=".txt,.docx,.pdf" hidden>
           </label>
           {% endif %}
@@ -248,14 +255,14 @@
         </span>
       </div>
 
-      <div class="gcard" style="margin-top:12px">
+      {% if not unified %}<div class="gcard" style="margin-top:12px">
         <div class="gt">
           <b id="summaryH">需求总结</b>
           {% if ((personal.summary or {}).get('src') or 'ai') == 'ai' %}<span class="ai" id="summaryAi">AI 2–3 句</span>{% endif %}
           {% if step1_editable %}<span class="r"><button class="btn s g" id="summaryBtn">{{ '重新生成' if personal.summary and personal.summary.text else '生成' }}</button></span>{% endif %}
         </div>
         <textarea class="ta" id="summaryText" rows="3" style="width:100%" aria-labelledby="summaryH"{% if not step1_editable %} disabled{% endif %} placeholder="{{ '还没有总结。粘贴需求或上传会议记录后生成。' if step1_editable else '导师还没有生成需求总结。' }}">{{ (personal.summary or {}).get('text') or '' }}</textarea>
-      </div>
+      </div>{% endif %}
       {% endif %}
 
     </div>
@@ -264,8 +271,8 @@
       {% if step1_editable %}
       <div class="go">
         <b>生成内部教学计划</b>
-        <span class="hint" style="color:var(--ink2)">使用：{% if direct %}已确认的教学简报、学生资料、{% else %}会后报告、{% endif %}{{ goals|selectattr('locked')|list|length }} 项已锁定目标{% if not direct %}、个性化需求{% endif %}。目标没锁定不能生成。</span>
-        <button class="btn p" id="genBtn"{% if blockers %} disabled{% endif %}>生成内部教学计划</button>
+        {% if unified %}<span class="hint">核对发展依据、所选目标与特别需求后，一次确认并生成三节课。</span>{% else %}<span class="hint" style="color:var(--ink2)">使用：{% if direct %}已确认的教学简报、学生资料、{% else %}会后报告、{% endif %}{{ goals|selectattr('locked')|list|length }} 项已锁定目标{% if not direct %}、个性化需求{% endif %}。目标没锁定不能生成。</span>{% endif %}
+        <button class="btn p" id="genBtn"{% if blockers and not unified %} disabled{% endif %}>{{ "确认并生成教学计划" if unified else "生成内部教学计划" }}</button>
         <span class="hint" id="genHint">{% if blockers %}{{ blockers|join('；') }}{% else %}约 1–3 分钟，可以离开页面。{% endif %}</span>
       </div>
       {% endif %}
@@ -330,12 +337,12 @@
             <tr><th>阶段周期</th><td>{{ period }}</td><th>Block / 学分 / 课次</th><td>Block {{ plan.block_no }} · {{ plan.credits }} · 3 节</td></tr>
           </table>
 
-          <h2>A｜学生当前状态</h2>
+          <h2>A｜{{ "发展依据" if unified else "学生当前状态" }}</h2>
           <p class="mu" style="font-size:12.5px">来自 ① 资料与目标，在那里修改。</p>
           {% set inputs = plan.inputs or {} %}
           {% set has_profile = (inputs.get('strengths') or {}).get('text') or (inputs.get('needs') or {}).get('text') or (inputs.get('context') or {}).get('text') or (inputs.get('interests') or {}).get('text') %}
           {% if has_profile %}
-            {% for key, label in [('strengths', '可利用的积极资源'), ('needs', '主要发展需求'), ('context', '关键生活情境'), ('interests', '兴趣与学习偏好')] %}
+            {% for key, label in ([('needs', '当前阻碍与发展需求'), ('strengths', '优势资源'), ('interests', '兴趣与学习偏好')] if unified else [('strengths', '可利用的积极资源'), ('needs', '主要发展需求'), ('context', '关键生活情境'), ('interests', '兴趣与学习偏好')]) %}
             <p><b class="k">{{ label }}：</b>{{ (inputs.get(key) or {}).get('text') or '—' }}</p>
             {% endfor %}
           {% endif %}
@@ -358,7 +365,7 @@
             </tbody>
           </table>
 
-          {% if direct %}
+          {% if not unified and direct %}
           <h2>C｜导师确认的教学简报</h2>
           {% if direct_brief_confirmed %}
             {% for key, label in [('learning_need', '学习需要'), ('current_situation', '当前情境'), ('current_response', '当前反应')] %}
@@ -366,7 +373,7 @@
               {% if entry.get('use_for_teaching') and (entry.get('text') or '').strip() %}<p><b>{{ label }}：</b>{{ entry.get('text') }}</p>{% endif %}
             {% endfor %}
           {% else %}<p>尚未确认教学简报。</p>{% endif %}
-          {% else %}
+          {% elif not unified %}
           <h2>C｜个性化需求总结</h2>
           <p>{{ (personal.summary or {}).get('text') or '—' }}</p>
           {% endif %}

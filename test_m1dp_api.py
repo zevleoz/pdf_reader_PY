@@ -127,20 +127,18 @@ def test_list_and_eligible_include_ready_reports(plan_client, m1db):
     assert plan_client.get("/api/m1/plans?scope=all").get_json()["plans"]
 
 
-def test_eligible_and_create_accept_ai_draft_report(plan_client, m1db):
+def test_eligible_and_create_reject_ai_draft_report(plan_client, m1db):
     prep, report = _drafted_prep(m1db)
     _login(plan_client, m1db.alice_id, "advisor", "Alice")
 
     eligible = plan_client.get("/api/m1/plans/eligible").get_json()["students"]
-    assert [row["prep_id"] for row in eligible] == [prep["id"]]
+    assert eligible == []
 
     payload = {"student_id": m1db.student_id, "prep_id": prep["id"], "block_no": 1,
                "period_start": "2026-11-17", "period_end": "2026-12-15",
                "wb_grade": 9}
     res = plan_client.post("/api/m1/plans", json=payload)
-    assert res.status_code == 201, res.get_json()
-    assert res.get_json()["plan"]["report_version_id"] == report["current_version_id"]
-    assert plan_client.post("/api/m1/plans", json=payload).status_code == 400
+    assert res.status_code == 409
 
 
 def test_create_rejects_report_without_draft(plan_client, m1db):
@@ -153,7 +151,7 @@ def test_create_rejects_report_without_draft(plan_client, m1db):
                "wb_grade": 9}
     res = plan_client.post("/api/m1/plans", json=payload)
     assert res.status_code == 409
-    assert "还没有生成 AI 草稿" in res.get_json()["error"]
+    assert "尚未审核通过" in res.get_json()["error"]
 
 
 def test_create_without_a_reference_grade_is_allowed(plan_client, m1db, monkeypatch):
@@ -163,6 +161,8 @@ def test_create_without_a_reference_grade_is_allowed(plan_client, m1db, monkeypa
     payload = {"student_id": m1db.student_id, "prep_id": prep["id"], "block_no": 1,
                "period_start": "2026-11-17", "period_end": "2026-12-15"}
     # 学生没有年级、导师也没选：参考年级可以空着
+    payload["authorized_report_rev"] = _report["rev"]
+    monkeypatch.setattr("m1.plan_jobs.launch_job", lambda *a, **kw: "a" * 32)
     res = plan_client.post("/api/m1/plans", json=payload)
     assert res.status_code == 201, res.get_json()
     assert res.get_json()["plan"]["wb_grade"] is None
@@ -509,7 +509,7 @@ def test_internal_autosaves_do_not_fill_activity_list(plan_client, m1db):
     assert store.list_activity(plan["prep_id"], plan["student_id"]) == []
 
 
-def test_activity_list_shows_create_and_approve_with_actor(plan_client, m1db):
+def test_activity_list_shows_create_and_approve_with_actor(plan_client, m1db, monkeypatch):
     import m1.store as store
 
     prep, report = _published_prep(m1db)
@@ -517,6 +517,8 @@ def test_activity_list_shows_create_and_approve_with_actor(plan_client, m1db):
     payload = {"student_id": m1db.student_id, "prep_id": prep["id"], "block_no": 1,
                "period_start": "2026-11-17", "period_end": "2026-12-15",
                "wb_grade": 9}
+    payload["authorized_report_rev"] = report["rev"]
+    monkeypatch.setattr("m1.plan_jobs.launch_job", lambda *a, **kw: "a" * 32)
     res = plan_client.post("/api/m1/plans", json=payload)
     assert res.status_code == 201, res.get_json()
     plan = pstore.get_plan(res.get_json()["plan"]["id"])

@@ -104,12 +104,12 @@
       if (!hasStudent) return '先选择学生';
       if (!hasMentor) return '选择负责导师';
       if (!hasDates) return '填好阶段开始和结束后就可以新建';
-      return '直接创建不需要会后报告；新建后填写教学简报并确认。';
+      return '直接创建不需要会后报告；新建后填写发展依据并选择目标。';
     }
-    if (count === 0) return '还没有会后报告已生成 AI 草稿的学生。';
+    if (count === 0) return '还没有会后报告已审核的学生。';
     if (!hasStudent) return '先选择学生';
     if (!hasDates) return '填好阶段开始和结束后就可以新建';
-    return '会后报告生成 AI 草稿后就可以新建';
+    return '会后报告审核通过后就可以新建';
   }
 
   // 两种创建方式共用一套字段，但派生字段不同：报告路径必须带 prep_id，
@@ -132,6 +132,7 @@
       }
     } else {
       body.prep_id = Number(values.prepId);
+      body.authorized_report_rev = values.reportRev;
     }
     return body;
   }
@@ -657,11 +658,12 @@
       button.classList.toggle('on', on);
       button.setAttribute('aria-checked', on ? 'true' : 'false');
     });
+    planField('planGo').textContent = state.mode === 'report' ? '允许本计划使用审核版并创建' : '创建发展计划';
     var note = planField('planModeNote');
     if (note) {
       note.textContent = state.mode === 'direct'
         ? '直接创建不读取会后报告；Block、阶段周期和负责导师为必填。'
-        : '会后报告生成 AI 草稿后就可以新建；也可以直接创建教案。';
+        : '会后报告审核通过后就可以新建；也可以直接创建教案。';
     }
     clearPlanError();
     return loadEligible(state.mode).then(function () {
@@ -721,6 +723,7 @@
     var values = {
       studentId: student.student_id,
       prepId: student.prep_id,
+      reportRev: student.report_rev,
       blockNo: planField('planBlock').value,
       periodStart: planField('planStart').value,
       periodEnd: planField('planEnd').value,
@@ -731,7 +734,7 @@
     api('/api/m1/plans', { method: 'POST', body: creationPayload(state.mode, values) })
       .then(function (data) {
         var id = data.plan && data.plan.id;
-        window.location.href = id ? '/m1/plans/' + id + '#step=inputs' : '/m1/plans';
+        window.location.href = id ? '/m1/plans/' + id + (data.read_job ? '?read_job=' + encodeURIComponent(data.read_job) : '') + '#step=inputs' : '/m1/plans';
       }).catch(function (err) {
         go.disabled = false;
         showPlanError(err.message || '新建失败');
@@ -742,13 +745,13 @@
   function renderEligibleNote() {
     var host = document.getElementById('m1Eligible');
     if (!host) return;
-    var ready = ['ai_draft', 'needs_check', 'reviewing', 'approved', 'published'];
+    var ready = ['approved', 'published'];
     var blocked = state.preps.filter(function (row) {
       return ready.indexOf((row.report || {}).status || '') === -1;
     }).map(function (row) { return row.student_name; });
     var reportNote = blocked.length
-      ? '会后报告已有 AI 草稿的学生可以新建（' + blocked.join('、') + ' 的报告还没生成）。'
-      : '会后报告已有 AI 草稿的学生都可以新建。';
+      ? '会后报告已审核的学生可以新建（' + blocked.join('、') + ' 的报告尚未审核）。'
+      : '会后报告已审核的学生都可以新建。';
     host.textContent = reportNote + ' 没有报告也可以直接创建教案。';
   }
 

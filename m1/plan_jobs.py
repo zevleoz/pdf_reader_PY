@@ -168,7 +168,10 @@ def run_job(job_id: str, args: Dict[str, Any]) -> int:
         else:
             raise ValueError("未知的发展计划任务：%s" % kind)
     except Exception as exc:
-        message = "生成失败，请重试。"
+        if isinstance(exc, (plan_pipeline.PlanError, plan_store.StatusError, plan_store.RevConflict)):
+            message = "生成失败：" + str(exc)
+        else:
+            message = "生成失败，请重试。"
         part = "parent" if kind == "plan_parent" else "internal"
         if kind in ("plan_generate", "plan_regen", "plan_parent"):
             try:

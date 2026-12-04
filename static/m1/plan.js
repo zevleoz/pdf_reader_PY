@@ -102,7 +102,8 @@
 
   var DOC_NODE = document.getElementById('doc');
   if (DOC_NODE) S.versionId = parseInt(DOC_NODE.getAttribute('data-version'), 10) || null;
-  var DIRECT = ROOT.getAttribute('data-source-mode') === 'mentor_inputs';
+  var unified = ROOT.dataset.unified === '1';
+  var DIRECT = !unified && ROOT.getAttribute('data-source-mode') === 'mentor_inputs';
   var DIRECT_BRIEF_BLOCKERS = /^(请确认当前教学简报|请补充并授权用于教学：)/;
   var DIRECT_BASE_BLOCKERS = (CFG.blockers || []).filter(function (item) { return !DIRECT_BRIEF_BLOCKERS.test(item); });
 
@@ -385,6 +386,11 @@
         return Promise.resolve(false);
       }
       var jobs = S.goalWrites.concat(S.inputWrites);
+      if (S.notesTimer) {
+        clearTimeout(S.notesTimer);
+        S.notesTimer = null;
+        jobs.push(patchSection('personal', {notes: notes.value}));
+      }
       /* 同一个防抖队列先等在途保存，避免用相同的 expected_version 再发一次。 */
       if (S.goalDirty && !S.goalWrites.length) {
         clearTimeout(S.goalTimer);
@@ -1696,6 +1702,7 @@
       var badge = document.querySelector('[data-ai="' + key + '"]');
       if (badge) badge.hidden = true;
       markInputsEdited();
+      if (unified) refreshGenReason();
     });
   });
 
@@ -1717,7 +1724,7 @@
     var values = {};
     document.querySelectorAll('[data-input]').forEach(function (field) {
       var key = field.getAttribute('data-input');
-      values[key] = {text: field.textContent || '', src: INPUT_SRC[key] || 'ai'};
+      values[key] = {text: fieldValue(field), src: INPUT_SRC[key] || 'ai'};
     });
     setSave('busy');
     var write = patchSection('inputs', values).then(function () {
@@ -1801,6 +1808,20 @@
     var btn = document.getElementById('genBtn');
     var hint = document.getElementById('genHint');
     if (!btn || !hint || !S.step1) return;
+    if (unified) {
+      var missingFields = [];
+      if (!document.getElementById('development-age').value.trim()) missingFields.push('补充年龄或年级');
+      if (!document.getElementById('development-needs').value.trim()) missingFields.push('填写当前阻碍与发展需求');
+      if (!S.goals.length) missingFields.push('选择 1–3 项 R4 能力');
+      S.goals.forEach(function (goal) {
+        if (['goal', 'start', 'expected'].some(function (key) { return !goal[key].text.trim(); })) {
+          missingFields.push('补全 ' + goal.code + ' 的目标、起点与预期进展');
+        }
+      });
+      hint.textContent = missingFields.length ? '请' + missingFields.join('、') : '已具备生成所需的教学依据。';
+      btn.disabled = missingFields.length > 0;
+      return;
+    }
     var rest = (CFG.blockers || []).filter(function (item) {
       if (GOAL_BLOCKER.test(item)) return false;
       if (S.useOld && item.indexOf('会后报告已更新') === 0) return false;
@@ -1839,6 +1860,7 @@
       var goal = findGoal(code);
       if (!goal) return;
       goal[which] = {text: fieldValue(field), src: 'edited'};
+      refreshGenReason();
       var badge = document.querySelector('[data-goal-ai="' + key + '"]');
       if (badge) badge.hidden = true;
       markGoalEdited();
@@ -1920,6 +1942,13 @@
     button.addEventListener('click', function () { addGoal(button.getAttribute('data-add-goal')); });
   });
 
+  document.querySelectorAll('[data-remove-goal]').forEach(function (button) {
+    button.addEventListener('click', function () {
+      S.goals = S.goals.filter(function (g) { return g.code !== button.dataset.removeGoal; });
+      markGoalEdited();
+      flushAll().then(function (ok) { if (ok) location.reload(); });
+    });
+  });
   var addGoalSelect = document.getElementById('addGoal');
   if (addGoalSelect && S.step1) {
     addGoalSelect.addEventListener('change', function () {
@@ -1933,6 +1962,7 @@
     notes.addEventListener('input', function () {
       clearTimeout(S.notesTimer);
       S.notesTimer = setTimeout(function () {
+        S.notesTimer = null;
         setSave('busy');
         patchSection('personal', {notes: notes.value}).then(function () {
           setSave('ok');
@@ -1965,7 +1995,10 @@
       var form = new FormData();
       form.append('file', fileInput.files[0]);
       setSave('busy');
-      fetch(API + '/files', {method: 'POST', body: form, credentials: 'same-origin'})
+      flushAll().then(function (ok) {
+        if (!ok) throw new Error('请先保存当前编辑');
+        return fetch(API + '/files', {method: 'POST', body: form, credentials: 'same-origin'});
+      })
         .then(function (res) { return res.json(); })
         .then(function (data) {
           if (!data.ok) throw new Error(data.error || '上传失败');
@@ -1978,7 +2011,10 @@
   document.querySelectorAll('[data-del-file]').forEach(function (button) {
     button.addEventListener('click', function () {
       if (!S.step1) return;
-      request('DELETE', '/api/m1/plan-files/' + button.getAttribute('data-del-file'))
+      flushAll().then(function (ok) {
+        if (!ok) throw new Error('请先保存当前编辑');
+        return request('DELETE', '/api/m1/plan-files/' + button.getAttribute('data-del-file'));
+      })
         .then(function () { location.reload(); })
         .catch(function (err) { toast(err.message); });
     });
@@ -2094,7 +2130,7 @@
       if (ok === false) throw new Error('还有未保存或冲突的内容');
       return releaseAll();
     }).then(function () {
-      return request('POST', url, body || {});
+      return request('POST', url, Object.assign({}, body, {rev: S.rev}));
     }).then(function (data) {
       pollJob(data.job_id, onDone, onError);
     }).catch(function (err) {
@@ -2114,7 +2150,7 @@
         if (ok === false) throw new Error('还有未保存或冲突的内容');
         return releaseAll();
       }).then(function () {
-        return request('POST', API + '/generate', {use_old_report: !!S.useOld, rev: S.rev});
+        return request('POST', API + '/generate', {use_old_report: !!S.useOld, confirm_inputs: unified, rev: S.rev});
       }).then(function (data) {
         pollJob(data.job_id, function () {
           location.hash = 'step=internal';
@@ -2129,6 +2165,13 @@
     });
   }
 
+  if (unified && S.step1) refreshGenReason();
+  var initialJob = new URL(location.href).searchParams.get('read_job');
+  if (unified && initialJob && /^[a-f0-9]{32}$/.test(initialJob)) {
+    history.replaceState(null, '', location.pathname + location.hash);
+    setSave('busy', '正在读取审核版报告');
+    pollJob(initialJob, function () { location.reload(); }, function () { setSave('err', '请重新读取报告'); });
+  }
   var useOldBtn = document.getElementById('useOldBtn');
   if (useOldBtn) {
     useOldBtn.addEventListener('click', function () {

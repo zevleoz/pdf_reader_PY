@@ -1310,7 +1310,7 @@ def _validate_patch(section: str, patch) -> Dict[str, Any]:
         allowed = {"header": {"block_no", "period_start", "period_end", "credits"},
                    "durations": {"session_durations"},
                    "brief": {"teaching_brief"},
-                   "inputs": {"strengths", "needs", "context", "interests"},
+                   "inputs": {"strengths", "needs", "context", "interests", "age", "source_notes"},
                    "personal": {"notes", "summary"},
                    "goals": {"goals"}}[section]
         unknown = set(patch) - allowed
@@ -1697,7 +1697,7 @@ def _apply_plan_patch(sess: Session, plan: Dict[str, Any], section: str,
     if section == "inputs":
         values = patch
         inputs = dict(plan.get("inputs") or {})
-        for key in ("strengths", "needs", "context", "interests"):
+        for key in ("strengths", "needs", "context", "interests", "age", "source_notes"):
             if key not in values:
                 continue
             incoming = pstore._field(values.get(key), "edited")

@@ -339,6 +339,9 @@ def _shares_run(outputs: List[str], sources: List[str], size: int = 8) -> bool:
 
 def _parent_sources(plan: Dict[str, Any], internal_doc: Dict[str, Any]) -> List[str]:
     sources = []
+    pasted = _text((plan.get("inputs") or {}).get("source_notes"))
+    if pasted:
+        sources.append(pasted)
     personal = plan.get("personal") or {}
     notes = _text(personal.get("notes"))
     if notes:

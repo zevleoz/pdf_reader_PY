@@ -191,7 +191,7 @@
     }
     dl.appendChild(goalCell);
 
-    if (plan.source_mode === 'mentor_inputs') {
+    if (plan.source_mode === 'mentor_inputs' && !(plan.inputs && plan.inputs.development_schema === 2)) {
       dl.appendChild(el('dt', null, '教学简报'));
       var brief = briefLabel(plan);
       dl.appendChild(el('dd', brief.indexOf('未填写') !== -1 ? 'mu' : null, brief));

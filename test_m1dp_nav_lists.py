@@ -108,7 +108,7 @@ def test_reports_list_page(client, m1db):
     login_as(client, m1db.alice_id, "advisor", "Alice")
     html = client.get("/m1/reports").get_data(as_text=True)
     assert '<div class="cr"><b>会后报告</b></div>' in html
-    assert "生成 AI 草稿后就可以开始发展计划" in html
+    assert "审核通过后就可以开始发展计划" in html
     assert 'data-kind="reports"' in html
     for tab in ("全部", "待上传逐字稿", "待发布", "已发布"):
         assert ">%s<" % tab in html
@@ -118,7 +118,7 @@ def test_plans_list_page(client, m1db):
     login_as(client, m1db.alice_id, "advisor", "Alice")
     html = client.get("/m1/plans").get_data(as_text=True)
     assert '<div class="cr"><b>发展计划</b></div>' in html
-    assert "会后报告生成 AI 草稿后可以新建" in html
+    assert "会后报告审核通过后可以新建" in html
     assert 'data-kind="plans"' in html
     for tab in ("全部", "待批准内部版", "待确认家长版", "已导出"):
         assert ">%s<" % tab in html
@@ -266,7 +266,7 @@ def test_plan_list_scope_respects_visibility(client, m1db):
     assert other["id"] not in ids
 
 
-def test_eligible_requires_ai_draft_report(client, m1db):
+def test_eligible_requires_reviewed_report(client, m1db):
     login_as(client, m1db.alice_id, "advisor", "Alice")
     published = _final_prep(m1db)
     _published_report(m1db, published)
@@ -281,7 +281,7 @@ def test_eligible_requires_ai_draft_report(client, m1db):
     students = client.get("/api/m1/plans/eligible").get_json()["students"]
     ids = [row["student_id"] for row in students]
     assert published["student_id"] in ids
-    assert drafted["student_id"] in ids
+    assert drafted["student_id"] not in ids
     assert pending["student_id"] not in ids
 
 
@@ -289,7 +289,7 @@ def test_new_plan_dialog_grade_can_be_blank_and_says_what_is_missing():
     script = (BASE_DIR / "static" / "m1" / "m1_lists.js").read_text(encoding="utf-8")
     first = script.index("先选择学生")
     second = script.index("填好阶段开始和结束后就可以新建")
-    third = script.index("会后报告生成 AI 草稿后就可以新建")
+    third = script.index("会后报告审核通过后就可以新建")
     assert first < second < third
     assert "if (values.wbGrade != null && values.wbGrade !== '')" in script
 
