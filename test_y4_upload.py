@@ -604,6 +604,18 @@ def test_build_uses_only_read_slots_and_sets_pdf_path(env, monkeypatch):
     assert seen["snap"]["student"]["name"] == new_name
     assert status(c, st)["build"]["name_stale"] is False
     assert c.get(f"/students/{st['student_code']}/api/y4/build/file").status_code == 200
+    new_school = "新学校"
+    response = c.put(f"/api/students/{st['id']}", json={"school": new_school})
+    assert response.status_code == 200
+    assert status(c, st)["build"]["school_stale"] is True
+    assert status(c, st)["build"]["pdf_ready"] is False
+    for suffix in ("", "?legacy=1"):
+        assert c.get(f"/students/{st['student_code']}/api/y4/build/file{suffix}").status_code == 409
+    assert c.post(f"/students/{st['student_code']}/api/y4/build").status_code == 200
+    run_all()
+    assert seen["snap"]["student"]["school"] == new_school
+    assert status(c, st)["build"]["school_stale"] is False
+    assert c.get(f"/students/{st['student_code']}/api/y4/build/file").status_code == 200
     # 之后再读一份新资料，已生成的 PDF 标为过期
     time.sleep(1.1)
     read(c, st, "B4")

@@ -11,7 +11,7 @@ import { Empty, fmtDate, Gate, saveResponse, Section, useProfile, useResource } 
 type Y4Status = {
   round_id: number | null;
   report_id: number | null;
-  build: { state: string; pdf_ready: boolean; name_stale: boolean };
+  build: { state: string; pdf_ready: boolean; name_stale: boolean; school_stale: boolean };
 };
 
 type FileRow = { id: number; report_date: string | null; created_at: string | null; has_b3?: boolean };
@@ -26,6 +26,7 @@ function y4State(status: Y4Status | null | undefined): string {
   if (status === null) return "无法读取报告状态";
   const { build } = status;
   if (build.name_stale) return "学生姓名已更新，现有成品已过期";
+  if (build.school_stale) return "学生学校已更新，现有成品已过期";
   if (build.pdf_ready) return "可下载";
   if (build.state === "queued" || build.state === "running") return "生成中";
   return "尚未生成";
@@ -71,14 +72,14 @@ export default function ReportFilesTab() {
       .then((result) => { if (active) setY4(result); })
       .catch(() => { if (active) setY4(null); });
     return () => { active = false; };
-  }, [y4Base, student.name]);
+  }, [y4Base, student.name, student.school]);
 
   const files = useResource<{ reports: FileRow[] }>("files", base + "reports");
   const minutes = useResource<MinutesResp>("minutes", base + "minutes");
   const pdfs = useSixAmPdfs();
 
   const [busy, setBusy] = React.useState(false);
-  const [v1, setV1] = React.useState<Record<number, { href: string; studentName: string }>>({});
+  const [v1, setV1] = React.useState<Record<number, { href: string; studentName: string; school: string }>>({});
   const [older, setOlder] = React.useState(false);
 
   const y4Ready = !!y4?.build.pdf_ready;
@@ -105,7 +106,7 @@ export default function ReportFilesTab() {
       if (!resp.ok) throw new Error(await failMessage(resp, "生成失败"));
       await saveResponse(resp, "凭远Y4评测报告.pdf");
       const v1name = resp.headers.get("X-V1-Filename");
-      if (v1name) setV1((m) => ({ ...m, [id]: { href: "/output/" + v1name, studentName: student.name } }));
+      if (v1name) setV1((m) => ({ ...m, [id]: { href: "/output/" + v1name, studentName: student.name, school: student.school } }));
       notify("PDF 已生成并下载", "ok");
     } catch (err) {
       notify(err instanceof Error && err.message ? err.message : "生成失败", "error");
@@ -173,7 +174,7 @@ export default function ReportFilesTab() {
           <Button variant="outline" size="sm" asChild>
             <a href={"/api/reports/" + r.id + "/evaluation"} download>有效评价</a>
           </Button>
-          {v1[r.id]?.studentName === student.name ? (
+          {v1[r.id]?.studentName === student.name && v1[r.id]?.school === student.school ? (
             <Button variant="outline" size="sm" asChild>
               <a href={v1[r.id].href} target="_blank" rel="noreferrer">旧版 PDF</a>
             </Button>

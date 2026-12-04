@@ -932,8 +932,7 @@ def _run_build(job: Dict[str, Any]) -> None:
     if record is None:
         raise ReadError(MSG_UNEXPECTED)
     _set_build(rnd, state="running", error="")
-    raw = _db.report_snapshot_with_student_name(record["raw"], record["student_name"])
-    snap = build_snapshot(raw, rd["state"])
+    snap = build_snapshot(_db.report_snapshot_for_pdf(record), rd["state"])
     v1, v2 = _render_pdfs(snap)
     if v2 is None:
         raise ReadError("新版报告生成失败，请重试；如果仍然失败，请联系管理员")
@@ -949,8 +948,10 @@ def _run_build(job: Dict[str, Any]) -> None:
         return
     with _edit_raw(rid) as (_raw2, report):
         report.pdf_path = _rel(out2)
+    student = snap["student"]
     _set_build(rnd, state="done", job_id=job["id"], built_at=_iso(), error="",
-               v2_path=_rel(out2), v1_path=out1, student_name=(snap.get("student") or {}).get("name", ""))
+               v2_path=_rel(out2), v1_path=out1, student_name=student.get("name", ""),
+               student_school=student.get("school", ""))
     _finish_job(job["id"])
 
 
@@ -972,6 +973,16 @@ def build_name_is_stale(build: Dict[str, Any], raw: Dict[str, Any], student_name
         for key, prefix in (("v1_path", "凭远Y4评测报告"), ("v2_path", "凭远Y4评测报告_v2"))
         if build.get(key)
     )
+
+
+def build_school_is_stale(build: Dict[str, Any], raw: Dict[str, Any],
+                          school: Optional[str]) -> bool:
+    if school is None or not (build.get("v1_path") or build.get("v2_path")):
+        return False
+    # Earlier builds used the assessment snapshot for school.
+    snapshot_school = (raw.get("student") or {}).get("school")
+    build_school = build.get("student_school", snapshot_school)
+    return (build_school or "").strip() != school.strip()
 
 
 def status_payload(student: Dict[str, Any]) -> Dict[str, Any]:
@@ -1005,12 +1016,17 @@ def status_payload(student: Dict[str, Any]) -> Dict[str, Any]:
         slots[s] = st
     b = state.get("build") or {}
     pdf = ""
+    school = None
     if rid:
         with Session(_db.engine) as sess:
-            rep = sess.get(_db.Report, rid)
-            pdf = (rep.pdf_path or "").strip() if rep else ""
+            row = sess.execute(select(_db.Report.pdf_path, _db.Student.school)
+                               .join(_db.Student).where(_db.Report.id == rid)).first()
+            if row:
+                pdf = (row.pdf_path or "").strip()
+                school = row.school
     ready = bool(pdf) and _abs(pdf).exists()
     name_stale = build_name_is_stale(b, raw or {}, student.get("name") or "")
+    school_stale = build_school_is_stale(b, raw or {}, school)
     built_at = b.get("built_at") or ""
     reads = [slots[s]["read_at"] for s in SLOTS if slots[s].get("read_at")]
     bstate = b.get("state") or "none"
@@ -1026,8 +1042,8 @@ def status_payload(student: Dict[str, Any]) -> Dict[str, Any]:
         "slots": slots,
         "build": {"state": bstate, "job_id": build_job["id"] if build_job else None,
                   "position": pos[build_job["id"]] if build_job else 0,
-                  "pdf_ready": ready and not name_stale, "built_at": built_at,
-                  "name_stale": name_stale,
+                  "pdf_ready": ready and not (name_stale or school_stale), "built_at": built_at,
+                  "name_stale": name_stale, "school_stale": school_stale,
                   "stale": bool(ready and built_at and any(r > built_at for r in reads)),
                   "error": b.get("error") or ""},
         "edited_codes_by_slot": edited_codes_by_slot(raw or {}),

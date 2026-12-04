@@ -8,6 +8,7 @@ import sys
 from datetime import date
 from urllib.parse import unquote
 
+import fitz
 import pytest
 from flask import Flask
 from sqlalchemy import create_engine, event
@@ -168,14 +169,27 @@ def test_route_returns_pdf_with_renderer_mocked(client, env, monkeypatch):
     assert "Y4-2" in resp.headers["Content-Disposition"] or "%" in resp.headers["Content-Disposition"]
 
 
-def test_downloads_use_renamed_profile_without_changing_snapshot(client, env, monkeypatch, tmp_path):
+@pytest.mark.parametrize(("school_edit", "expected_school"), [
+    ({}, "原学校"),
+    ({"school": "新学校"}, "新学校"),
+    ({"school": ""}, ""),
+])
+def test_downloads_use_current_profile_without_changing_snapshot(
+        client, env, monkeypatch, tmp_path, school_edit, expected_school):
+    with Session(_db.engine) as sess:
+        report = sess.get(_db.Report, env["b3"])
+        raw = json.loads(report.data_json)
+        raw["student"]["school"] = "原学校"
+        report.data_json = json.dumps(raw)
+        sess.commit()
     new_name = "林晓同学"
-    renamed = client.put(f"/api/students/{env['student']}", json={"name": new_name})
+    renamed = client.put(f"/api/students/{env['student']}", json={"name": new_name, **school_edit})
     assert renamed.status_code == 200
     snapshot_before = _db.get_report_raw(env["b3"])["raw"]
 
     def render_learning(raw, destination):
         assert raw["student"]["name"] == new_name
+        assert raw["student"]["school"] == expected_school
         assert raw["student"]["grade"] == snapshot_before["student"]["grade"]
         assert raw["schema_124"] == snapshot_before["schema_124"]
         destination.write_bytes(b"%PDF-1.4")
@@ -190,6 +204,7 @@ def test_downloads_use_renamed_profile_without_changing_snapshot(client, env, mo
     def render_full():
         raw = json.loads((tmp_path / "report_data.json").read_text())
         assert raw["student"]["name"] == new_name
+        assert raw["student"]["school"] == expected_school
         assert raw["schema_124"] == snapshot_before["schema_124"]
         for prefix in ("凭远Y4评测报告", "凭远Y4评测报告_v2"):
             (directory / f"{prefix}_{new_name}.pdf").write_bytes(b"%PDF-1.4")
@@ -213,9 +228,13 @@ def _chrome_ok():
 
 @pytest.mark.skipif(not _chrome_ok(), reason="需要 Chrome 与 branding")
 def test_route_real_pdf(client, env):
+    school = "Updated School"
+    updated = client.put(f"/api/students/{env['student']}", json={"school": school})
+    assert updated.status_code == 200
     resp = client.post(f"/api/reports/{env['b3']}/y4-2")
     assert resp.status_code == 200
-    assert resp.data.startswith(b"%PDF")
+    with fitz.open(stream=resp.data, filetype="pdf") as pdf:
+        assert school in pdf[0].get_text()
 
 
 def test_reports_list_has_b3_flag(client, env):

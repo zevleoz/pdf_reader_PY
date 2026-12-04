@@ -1005,6 +1005,7 @@ def get_report_raw(report_id: int) -> Optional[Dict[str, Any]]:
             "report_id": report.id,
             "student_id": student.id,
             "student_name": student.name,
+            "student_school": student.school,
             "grade": student.grade,
             "report_date": report.report_date.isoformat() if report.report_date else None,
             "interpretation": report.interpretation or "",
@@ -1012,12 +1013,18 @@ def get_report_raw(report_id: int) -> Optional[Dict[str, Any]]:
         }
 
 
-def report_snapshot_with_student_name(raw: Dict[str, Any], student_name: Optional[str]) -> Dict[str, Any]:
-    """Use the profile name for rendering without rewriting the stored report snapshot."""
-    name = (student_name or "").strip()
-    if not name:
-        return raw
-    return {**raw, "student": {**(raw.get("student") or {}), "name": name}}
+def report_snapshot_for_pdf(record: Dict[str, Any]) -> Dict[str, Any]:
+    """Overlay current profile fields on a copy of the assessment snapshot."""
+    raw = record.get("raw") or {}
+    student = dict(raw.get("student") or {})
+    name = (record.get("student_name") or "").strip()
+    if name:
+        student["name"] = name
+    school = record.get("student_school")
+    if school is not None:
+        # NULL on older profiles means unspecified. An empty string is an explicit clear.
+        student["school"] = school.strip()
+    return {**raw, "student": student}
 
 
 _B3D_STRING_CODES = ("motivation_type", "method_type")
