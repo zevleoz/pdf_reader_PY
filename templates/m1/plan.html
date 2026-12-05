@@ -74,7 +74,10 @@
       <h1>发展计划<span>{{ state_label }}</span><span class="origin">{{ '直接创建' if direct else '报告创建' }}</span></h1>
       <p class="sub">{{ plan.student_name }} · {{ grade_label }} · Block {{ plan.block_no }} · {{ period }} · {{ plan.mentor_name }}</p>
     </div>
-    <div class="acts"></div>
+    <div class="acts">{% if can_delete %}
+      <button type="button" class="btn s" data-delete-plan="{{ plan.id }}" data-rev="{{ plan.rev }}"
+              data-label="{{ plan.student_name }} · Block {{ plan.block_no }}">删除草稿</button>
+    {% endif %}</div>
   </div>
 
   <div class="track k3">
@@ -914,6 +917,7 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="/m1/assets/plan_delete.js" defer></script>
 <script>window.M1_PLAN = {{ page_state|tojson }};</script>
 <script src="{{ url_for('m1.m1_asset', filename='plan_collab_core.js') }}"></script>
 <script src="{{ url_for('m1.m1_asset', filename='plan.js') }}"></script>

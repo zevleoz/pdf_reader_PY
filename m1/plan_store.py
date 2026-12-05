@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy import (Column, DateTime, ForeignKey, Index, Integer, String,
-                        Text, func, or_, select)
+                        Text, delete, func, or_, select)
 from sqlalchemy.orm import Session
 
 import db as _db
@@ -143,6 +143,13 @@ class M1PlanFile(Base):
     __table_args__ = (Index("ix_m1_plan_files_plan", "plan_id"),)
 
 
+class DeletedPlan(Base):
+    """Retain identifiers only, so stale links and background jobs cannot hit a new draft."""
+    __tablename__ = "m1_deleted_plans"
+    plan_id = Column(Integer, primary_key=True)
+    last_file_id = Column(Integer, nullable=False, default=0)
+
+
 class NotFound(Exception):
     """记录不存在。"""
 
@@ -165,7 +172,7 @@ def ensure_tables(engine=None) -> None:
     target = engine or _db.engine
     migrate(target)
     Base.metadata.create_all(target, tables=[
-        M1Plan.__table__, M1PlanVersion.__table__, M1PlanFile.__table__])
+        M1Plan.__table__, M1PlanVersion.__table__, M1PlanFile.__table__, DeletedPlan.__table__])
     from m1.plan_activity_proposals import ensure_table
     ensure_table(target)
     from m1.plan_collaboration import ensure_tables as ensure_collaboration
@@ -419,6 +426,15 @@ def get_plan(plan_id: int) -> Optional[Dict[str, Any]]:
         return _plan_row(sess, row) if row else None
 
 
+def _next_sqlite_id(sess, live_id, deleted_id):
+    if sess.get_bind().dialect.name != "sqlite":
+        return None
+    # Older SQLite tables permit reusing the highest deleted primary key.
+    # The caller already holds the writer lock.
+    return 1 + max(sess.scalar(select(func.max(live_id))) or 0,
+                   sess.scalar(select(func.max(deleted_id))) or 0)
+
+
 def create_plan(student_id: int, *, prep_id=None, report_id=None,
                 report_version_id=None, mentor_user_id,
                 block_no: int, period_start: str, period_end: str,
@@ -456,7 +472,9 @@ def create_plan(student_id: int, *, prep_id=None, report_id=None,
             raise ValueError("会后报告还没有生成 AI 草稿")
     elif any(v is not None for v in (prep_id, report_id, report_version_id)):
         raise ValueError("直接计划不能关联会前准备或报告")
+    from m1 import plan_collaboration as collab
     with Session(_engine()) as sess:
+        collab._writer(sess)
         if not _student(sess, student_id):
             raise NotFound("学生不存在")
         if source_mode == "mentor_inputs":
@@ -473,6 +491,7 @@ def create_plan(student_id: int, *, prep_id=None, report_id=None,
         if existing is not None:
             raise ValueError("该 Block 已有发展计划")
         row = M1Plan(
+            id=_next_sqlite_id(sess, M1Plan.id, DeletedPlan.plan_id),
             student_id=int(student_id), source_mode=source_mode, prep_id=prep_id,
             report_id=report_id, report_version_id=version_id,
             mentor_user_id=int(mentor_user_id) if mentor_user_id is not None else None,
@@ -1304,14 +1323,17 @@ def plan_upload_dir(plan_id: int) -> Path:
 
 def add_file(plan_id: int, *, filename: str, stored_path: str = "", text: str = "",
              text_status: str = "ok", size: int = 0, created_by=None) -> Dict[str, Any]:
+    from m1 import plan_collaboration as collab
     with Session(_engine()) as sess:
-        plan = sess.get(M1Plan, int(plan_id))
+        collab._writer(sess)
+        plan = collab._lock_plan(sess, plan_id)
         if plan is None:
             raise NotFound("发展计划不存在")
         if (_loads(plan.inputs, {}) or {}).get("development_schema") == 2:
             _ensure_editable(plan)
             _bump(plan)
-        row = M1PlanFile(plan_id=int(plan_id), filename=filename or "",
+        row = M1PlanFile(id=_next_sqlite_id(sess, M1PlanFile.id, DeletedPlan.last_file_id),
+                         plan_id=int(plan_id), filename=filename or "",
                          stored_path=stored_path or "", text=text or "",
                          text_status=text_status if text_status in (
                              "ok", "partial", "unreadable") else "ok",
@@ -1687,6 +1709,50 @@ def can_manage_team(user=None) -> bool:
 # ---------------------------------------------------------------------------
 # 列表 / 可新建
 # ---------------------------------------------------------------------------
+def deletable_draft(plan):
+    return (plan["status"] in ("inputs", "review") and plan["parent_status"] == "none"
+            and not plan.get("parent_version_id"))
+
+
+def deletion_owner(user, plan):
+    uid = user.get("user_id")
+    return bool(uid and user.get("role") in ("admin", "advisor") and
+                (uid in (plan.get("created_by"), plan.get("mentor_user_id")) or can_manage_team(user)))
+
+
+def delete_plan(plan_id, rev, user):
+    from m1 import plan_collaboration as collab
+    from m1.plan_activity_proposals import ActivityProposal
+    with Session(_engine()) as sess:
+        collab._writer(sess)
+        row = collab._lock_plan(sess, plan_id)
+        if row is None:
+            raise NotFound("发展计划不存在")
+        plan = _plan_row(sess, row)
+        if not collab._can_view_plan_in_session(sess, plan, user):
+            raise NotFound("发展计划不存在")
+        if not deletion_owner(user, plan):
+            raise collab.PermissionDenied("只有创建人、负责导师或管理员可以删除计划")
+        _check_rev(row, rev)
+        if not deletable_draft(plan):
+            raise StatusError("仅可删除尚未批准、未生成家长版的草稿")
+        lease = sess.scalar(select(collab.PlanEditLease.id).where(
+            collab.PlanEditLease.plan_id == plan_id, collab.PlanEditLease.released_at.is_(None),
+            collab.PlanEditLease.expires_at > datetime.utcnow(), collab.PlanEditLease.user_id != user["user_id"]
+        ).limit(1))
+        if lease:
+            raise StatusError("其他导师正在编辑，请稍后再试")
+        files = sess.execute(select(M1PlanFile.id, M1PlanFile.stored_path)
+                             .where(M1PlanFile.plan_id == plan_id)).all()
+        sess.add(DeletedPlan(plan_id=plan_id, last_file_id=max((f.id for f in files), default=0)))
+        for model in (ActivityProposal, collab.PlanPatchLog, collab.PlanEditLease, collab.PlanPresence,
+                      collab.PlanSectionVersion, collab.PlanCollabState, M1PlanFile, M1PlanVersion):
+            sess.execute(delete(model).where(model.plan_id == plan_id))
+        sess.delete(row)
+        sess.commit()
+        return plan, [f.stored_path for f in files]
+
+
 def list_plans(user=None, scope: str = "all", limit: int = 500, *, student_id=None) -> List[Dict[str, Any]]:
     """列出可见计划，在应用条数限制前按学生和分配范围筛选。"""
     u = store._user_dict(user)

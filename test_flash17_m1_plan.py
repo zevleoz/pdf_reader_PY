@@ -30,7 +30,7 @@ AUTO_PRINT = "addEventListener('load'"
 INVENTORY = {
     "/api/m1/plan-files/<int:file_id>": {"DELETE"},
     "/api/m1/plans": {"GET", "POST"},
-    "/api/m1/plans/<int:plan_id>": {"GET", "PATCH"},
+    "/api/m1/plans/<int:plan_id>": {"GET", "PATCH", "DELETE"},
     "/api/m1/plans/<int:plan_id>/activity-proposals": {"POST"},
     "/api/m1/plans/<int:plan_id>/activity-proposals/<proposal_id>": {"GET"},
     "/api/m1/plans/<int:plan_id>/activity-proposals/<proposal_id>/accept": {"POST"},

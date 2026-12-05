@@ -884,3 +884,5 @@ details.fold summary:hover{color:var(--ink)}
   .ph .nx{grid-column:1/-1;text-align:left;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
   .ph .nx b{margin:0;font-size:15px}.ph .nx .btn{margin-left:auto}
 }
+
+.lr.m1l .plan-actions {display: flex; flex-direction: column; align-items: flex-end; gap: 4px}

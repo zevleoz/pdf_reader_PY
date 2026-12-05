@@ -243,6 +243,7 @@ def api_plans():
         row["team"] = {"primaries": team.get("primaries") or [],
                        "co_mentors": team.get("co_mentors") or []}
         row["next"] = _next_action(row)
+        row["can_delete"] = pstore.deletable_draft(row) and pstore.deletion_owner(_user(), row)
     return jsonify({"ok": True, "plans": rows})
 
 
@@ -305,6 +306,21 @@ def api_plan_create():
 # ---------------------------------------------------------------------------
 # 详情 / 表头
 # ---------------------------------------------------------------------------
+@bp.route("/api/m1/plans/<int:plan_id>", methods=["DELETE"])
+def api_plan_delete(plan_id):
+    rev = _json_body().get("rev")
+    if type(rev) is not int:
+        return _err("缺少整数 rev", 400)
+    result, error = _run(lambda: pstore.delete_plan(plan_id, rev, _user()))
+    if error:
+        return error
+    plan, paths = result
+    for path in paths:
+        _remove_stored_file(path, plan_id)
+    _audit("m1.plan_delete", plan)
+    return jsonify({"ok": True})
+
+
 @bp.route("/api/m1/plans/<int:plan_id>")
 def api_plan_detail(plan_id: int):
     plan, error = _plan_or_error(plan_id)
@@ -1084,6 +1100,7 @@ def _plan_page_context(plan: dict) -> dict:
         "abilities": kb_data["abilities"],
         "dims": kb_data["dims"],
         "can_edit": can_edit,
+        "can_delete": pstore.deletable_draft(plan) and pstore.deletion_owner(user, plan),
         "step1_editable": step1,
         "step2_editable": step2,
         "internal_version": internal,

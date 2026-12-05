@@ -277,6 +277,16 @@
     var block = el('span', 'c-t', 'Block ' + plan.block_no);
     var planMeta = plan.source_mode === 'mentor_inputs'
       ? ('直接创建' + (meta ? ' · ' + meta : '')) : meta;
+    var actions = actionCell(planAction(plan));
+    if (plan.can_delete) {
+      var remove = el('button', 'btn s', '删除草稿');
+      remove.type = 'button';
+      remove.dataset.deletePlan = plan.id;
+      remove.dataset.rev = plan.rev;
+      remove.dataset.label = plan.student_name + ' · Block ' + plan.block_no;
+      actions.classList.add('plan-actions');
+      actions.appendChild(remove);
+    }
     if (planMeta) block.appendChild(el('small', null, planMeta));
     return [
       nameCell(plan),
@@ -284,7 +294,7 @@
       el('span', 'c-s mu', goals || '—'),
       chipCell('c-p', '内部版', planInternalChip(plan)),
       chipCell('c-r', '家长版', planParentChip(plan)),
-      actionCell(planAction(plan))
+      actions
     ];
   }
 
