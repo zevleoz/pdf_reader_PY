@@ -69,9 +69,9 @@
         <div class="bk-shared-entry">
           <h2 class="details-title">预约信息</h2>
           <div class="bk-two">
-            <label class="bk-field" for="fName"><span>学生法定姓名 *</span>
+            <label class="bk-field" for="fName"><span>学生全名 *</span>
               <input class="inp" type="text" id="fName" name="student" autocomplete="off" maxlength="100"
-                     placeholder="请输入学生法定姓名，尽量使用中文" value="{{ edit.student_name if edit else linked.name if linked else '' }}"
+                     placeholder="请填写证件上的姓名，有中文姓名请优先填写" value="{{ edit.student_name if edit else linked.name if linked else '' }}"
                      {% if edit or linked %}readonly{% endif %} required />
             </label>
 
@@ -463,7 +463,7 @@
           document.getElementById('tHeading').scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' });
           return;
         }
-        if (!name) { setError('请填写学生法定姓名。'); nameEl.focus(); return; }
+        if (!name) { setError('请填写学生全名。'); nameEl.focus(); return; }
         var parentPhone = parentPhoneEl.value.trim();
         var parentName = parentNameEl.value.trim();
         if (!edit && !parentPhone) { setError('请填写家长手机号。'); parentPhoneEl.focus(); return; }

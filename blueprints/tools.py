@@ -1039,7 +1039,7 @@ def _create_booking_without_login(*, intake):
         return _err("预约参数错误")
     name = data.get("student_name") or ""
     if not isinstance(name, str) or not name.strip() or len(name.strip()) > 100:
-        return _err("请填写学生法定姓名（最多 100 字）")
+        return _err("请填写学生全名（最多 100 字）")
     name = name.strip()
     contact, bad = _booking_contact_fields(data, required=intake)
     if bad:
