@@ -71,7 +71,7 @@
           <div class="bk-two">
             <label class="bk-field" for="fName"><span>学生全名 *</span>
               <input class="inp" type="text" id="fName" name="student" autocomplete="off" maxlength="100"
-                     placeholder="请填写证件上的姓名，有中文姓名请优先填写" value="{{ edit.student_name if edit else linked.name if linked else '' }}"
+                     placeholder="请填写学生全名，如有中文名，请优先填写中文名" value="{{ edit.student_name if edit else linked.name if linked else '' }}"
                      {% if edit or linked %}readonly{% endif %} required />
             </label>
 
