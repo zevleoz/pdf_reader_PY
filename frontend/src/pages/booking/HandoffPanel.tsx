@@ -10,6 +10,9 @@ export type HandoffBooking = {
   id: number;
   student_id: number | null;
   student_name: string;
+  student_nickname?: string;
+  parent_name?: string;
+  parent_phone?: string;
   student_code: string;
   appointment_date: string;
   appointment_slot: string;
@@ -164,6 +167,9 @@ function BookingDetails({ bookingId, onClose, showScheduleLink = true, onAccount
 
       <div className="mb-3">
         {booking.status === "cancelled" && <Row label="状态" value="已取消" />}
+        {booking.student_nickname && <Row label="学生常用名" value={booking.student_nickname} />}
+        {booking.parent_phone && <Row label="家长手机号" value={booking.parent_phone} />}
+        {booking.parent_name && <Row label="家长法定姓名" value={booking.parent_name} />}
         <Row label="来源" value={booking.source_label + (booking.requester_name ? " · 经办 " + booking.requester_name : "")} />
         <Row label="测评师" value={booking.assessor_name || <span className="text-mute">未分配</span>} />
       </div>

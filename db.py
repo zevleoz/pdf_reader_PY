@@ -108,6 +108,9 @@ class Booking(Base):
     student_id = Column(Integer, ForeignKey("students.id"), nullable=True)
     student_email = Column(String(200))
     student_phone = Column(String(50))
+    student_nickname = Column(String(100))
+    parent_name = Column(String(100))
+    parent_phone = Column(String(50))
     appointment_time = Column(DateTime, nullable=False)
     status = Column(String(20), default="pending")
     notes = Column(Text)
@@ -634,6 +637,9 @@ def _ensure_ops_schema() -> None:
         ("assigned_at", "TIMESTAMP"),
         ("invite_token", "VARCHAR(255)"),
         ("staff_request_id", "VARCHAR(36)"),
+        ("student_nickname", "VARCHAR(100)"),
+        ("parent_name", "VARCHAR(100)"),
+        ("parent_phone", "VARCHAR(50)"),
     ])
     add_columns("users", [
         ("is_assessor", "INTEGER NOT NULL DEFAULT 0"),
@@ -1280,7 +1286,9 @@ def add_booking(student_name: str, appointment_time: datetime,
                 requester_name: Optional[str] = None,
                 created_by: Optional[int] = None,
                 invite_token: Optional[str] = None,
-                staff_request_id: Optional[str] = None) -> int:
+                staff_request_id: Optional[str] = None, *,
+                student_nickname: str = "", parent_name: str = "",
+                parent_phone: str = "") -> int:
     """Create a booking. Returns booking id. capacity 给定时原子检查容量/关闭，失败抛 SlotUnavailable。"""
     with Session(engine) as sess:
         _lock_and_check_slot(sess, location_id, appointment_time, capacity)
@@ -1289,6 +1297,7 @@ def add_booking(student_name: str, appointment_time: datetime,
             student_name=student_name,
             student_email=student_email,
             student_phone=student_phone,
+            student_nickname=student_nickname, parent_name=parent_name, parent_phone=parent_phone,
             student_id=student_id,
             appointment_time=appointment_time,
             notes=notes,
@@ -1317,7 +1326,9 @@ def create_booking_with_student(student_name: str, appointment_time: datetime,
                                 requester_name: Optional[str] = None,
                                 created_by: Optional[int] = None,
                                 invite_token: Optional[str] = None,
-                                staff_request_id: Optional[str] = None) -> tuple:
+                                staff_request_id: Optional[str] = None, *,
+                                student_nickname: str = "", parent_name: str = "",
+                                parent_phone: str = "") -> tuple:
     """Create student + booking in one transaction. Returns (student_id, booking_id).
 
     match_existing=True（旧行为）按姓名复用已有学生；公开预约链接传 False，一律新建学生。
@@ -1356,7 +1367,8 @@ def create_booking_with_student(student_name: str, appointment_time: datetime,
                     school=school, single_parent=single_parent,
                     location_id=location_id, source=source,
                     requester_name=requester_name, created_by=created_by,
-                    invite_token=invite_token, staff_request_id=staff_request_id)
+                    invite_token=invite_token, staff_request_id=staff_request_id,
+                    student_nickname=student_nickname, parent_name=parent_name, parent_phone=parent_phone)
                 booking_id = booking.id
                 sess.commit()
                 return student_id, booking_id
@@ -1611,6 +1623,8 @@ def staff_bookings(actor_id: int, *, booking_id=None):
         return [{
             "id": booking.id, "student_name": booking.student_name, "advisor_name": booking.advisor_name or "",
             "school": booking.school or "", "notes": booking.notes or "",
+            "student_nickname": booking.student_nickname or "",
+            "parent_name": booking.parent_name or "", "parent_phone": booking.parent_phone or "",
             "location_id": booking.location_id, "location_name": location or "",
             "appointment_time": booking.appointment_time, "status": booking.status,
         } for booking, location in sess.execute(stmt)]
@@ -1952,6 +1966,9 @@ def get_booking_detail(booking_id: int) -> Optional[Dict[str, Any]]:
             "id": b.id,
             "student_id": b.student_id,
             "student_name": b.student_name,
+            "student_nickname": b.student_nickname or "",
+            "parent_name": b.parent_name or "",
+            "parent_phone": b.parent_phone or "",
             "student_code": code or "",
             "appointment_time": b.appointment_time.isoformat() if b.appointment_time else None,
             "appointment_date": b.appointment_time.date().isoformat() if b.appointment_time else "",

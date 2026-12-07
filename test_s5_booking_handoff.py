@@ -563,17 +563,25 @@ def test_no_login_intake_records_the_entered_advisor_without_granting_account_ac
     monkeypatch.setattr(tools_bp.feishu_notify, "notify_booking", lambda booking_id, event: events.append((booking_id, event)))
     anonymous = world["app"].test_client()
     endpoint = "/api/booking/intake"
-    form = {"student_name": "虚构学员", "location_id": world["sh"],
+    form = {"student_name": "虚构学员", "student_nickname": " Alex ",
+            "parent_name": " 虚构家长 ", "parent_phone": "138 0000 0000", "location_id": world["sh"],
             "appointment_time": "2026-12-01T13:00:00", "advisor_name": " 李顾问 ",
             "single_parent": True, "notes": "虚构测评备注"}
     assert anonymous.post(endpoint, json={**form, "advisor_name": " "}).status_code == 400
     assert anonymous.post(endpoint, json={**form, "location_id": None}).status_code == 400
     assert anonymous.post(endpoint, json={**form, "appointment_time": "2026-11-30T13:00:00"}).status_code == 400
+    for invalid in ({"student_name": " "}, {"parent_name": ""}, {"parent_phone": "+123@example.test"}):
+        assert anonymous.post(endpoint, json={**form, **invalid}).status_code == 400
     response = anonymous.post(endpoint, json=form)
     assert response.status_code == 200
     booking_id = response.json["booking_id"]
     booking = _db.get_booking_detail(booking_id)
     assert booking["advisor_name"] == booking["requester_name"] == "李顾问"
+    assert (booking["student_name"], booking["student_nickname"], booking["parent_name"], booking["parent_phone"]) == (
+        "虚构学员", "Alex", "虚构家长", "+8613800000000",
+    )
+    assert "parent_phone" not in response.json
+    assert anonymous.get(f"/api/booking/{booking_id}/handoff").status_code == 401
     assert booking["source"] == "internal" and booking["created_by"] is None
     student = _db.get_student(response.json["student_id"])
     assert student["advisor_name"] == "李顾问"
@@ -593,9 +601,10 @@ def test_booking_receipt_signup_uses_unique_email_or_phone_with_booking_only_acc
     app.register_blueprint(auth.bp)
     monkeypatch.delenv("BOOKING_COMPANY_EMAIL_DOMAINS", raising=False)
     monkeypatch.setattr(tools_bp, "_booking_now", lambda: datetime(2026, 11, 30, 8))
+    contact = {"parent_name": "演示家长", "parent_phone": "139 0000 0000"}
     person = app.test_client()
     response = person.post("/api/booking/intake", json={
-        "student_name": "首次虚构学生", "advisor_name": "虚构同事", "location_id": world["sh"],
+        **contact, "student_name": "首次虚构学生", "advisor_name": "虚构同事", "location_id": world["sh"],
         "appointment_time": "2026-12-01T13:00:00",
     })
     assert response.status_code == 200
@@ -625,10 +634,15 @@ def test_booking_receipt_signup_uses_unique_email_or_phone_with_booking_only_acc
         "student_code": "Y4-0001", "location_id": world["sh"], "appointment_time": "2026-12-01T15:30:00",
     }, headers={"X-CSRF-Token": app_utils_token(person)}).status_code == 403
     again = person.post("/api/bookings/staff", json={
-        "new_name": "后续虚构学生", "advisor_name": "虚构同事", "location_id": world["sh"],
+        **contact, "new_name": "后续虚构学生", "advisor_name": "虚构同事", "location_id": world["sh"],
         "appointment_time": "2026-12-01T15:30:00",
     }, headers={"X-CSRF-Token": app_utils_token(person)})
     assert again.status_code == 200
+    again_details = _db.get_booking_detail(again.json["booking_id"])
+    assert again_details["student_nickname"] == ""
+    assert again_details["parent_phone"] == "+8613900000000"
+    edit_page = person.get(f'/booking?edit={again.json["booking_id"]}').get_data(as_text=True)
+    assert 'value="+8613900000000"' in edit_page
     another = app.test_client()
     assert another.post(finish_path, json=signup).status_code == 409
     assert another.post("/api/admin/login", json={"username": "DEMO@APP-ARK.COM", "password": password}).status_code == 200
@@ -639,7 +653,7 @@ def test_booking_receipt_signup_uses_unique_email_or_phone_with_booking_only_acc
 
     phone_user = app.test_client()
     phone_booking = phone_user.post("/api/booking/intake", json={
-        "student_name": "手机号预约", "advisor_name": "另一位虚构同事", "location_id": world["sh"],
+        **contact, "student_name": "手机号预约", "advisor_name": "另一位虚构同事", "location_id": world["sh"],
         "appointment_time": "2026-12-01T14:30:00",
     }).json
     phone_signup = {**signup, "receipt": phone_booking["registration_token"], "identifier": "138 0000 0000"}
@@ -652,7 +666,7 @@ def test_booking_receipt_signup_uses_unique_email_or_phone_with_booking_only_acc
 
     duplicate = app.test_client()
     unclaimed = duplicate.post("/api/booking/intake", json={
-        "student_name": "待认领预约", "advisor_name": "另一位虚构同事", "location_id": world["sh"],
+        **contact, "student_name": "待认领预约", "advisor_name": "另一位虚构同事", "location_id": world["sh"],
         "appointment_time": "2026-12-01T14:30:00",
     }).json
     assert duplicate.post(finish_path, json={

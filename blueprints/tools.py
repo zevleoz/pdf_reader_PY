@@ -1007,6 +1007,21 @@ def _booking_single_parent(value):
     return "true" if value in (True, "true", "1", 1, "on") else "false"
 
 
+def _booking_contact_fields(data, *, required=False):
+    keys = ("student_nickname", "parent_name", "parent_phone")
+    if not required and not any(key in data for key in keys):
+        return {}, None
+    nickname, parent_name, phone = (data.get(key, "") for key in keys)
+    if not isinstance(nickname, str) or len(nickname.strip()) > 100:
+        return None, _err("学生常用名最多 100 字")
+    if not isinstance(parent_name, str) or not parent_name.strip() or len(parent_name.strip()) > 100:
+        return None, _err("请填写家长法定姓名（最多 100 字）")
+    phone = booking_signup.normalize_identifier(phone)
+    if not phone.startswith("+") or "@" in phone:
+        return None, _err("请输入有效的家长手机号")
+    return dict(student_nickname=nickname.strip(), parent_name=parent_name.strip(), parent_phone=phone), None
+
+
 @bp.route("/api/booking", methods=["POST"])
 def api_booking():
     return _create_booking_without_login(intake=False)
@@ -1024,8 +1039,11 @@ def _create_booking_without_login(*, intake):
         return _err("预约参数错误")
     name = data.get("student_name") or ""
     if not isinstance(name, str) or not name.strip() or len(name.strip()) > 100:
-        return _err("请填写学生姓名（最多 100 字）")
+        return _err("请填写学生法定姓名（最多 100 字）")
     name = name.strip()
+    contact, bad = _booking_contact_fields(data, required=intake)
+    if bad:
+        return bad
     advisor = data.get("advisor_name") or ""
     if not isinstance(advisor, str) or len(advisor.strip()) > 100:
         return _err("请填写顾问姓名（最多 100 字）")
@@ -1090,6 +1108,7 @@ def _create_booking_without_login(*, intake):
         requester_name=requester_name,
         created_by=created_by,
         invite_token=invite or None,
+        **contact,
         )
     except _db.SlotUnavailable as e:
         if invite and _db.get_booking_by_invite(invite):
@@ -1316,6 +1335,10 @@ def api_booking_staff():
     if student and scope is not None and (not scope or (student.get("advisor_name") or "") != scope):
         return _err("无权访问该学生", 403)
 
+    contact, bad = _booking_contact_fields(data, required=user["role"] == "booking")
+    if bad:
+        return bad
+
     def receipt(booking_id):
         booking = _db.get_booking_detail(booking_id)
         if not booking:
@@ -1336,7 +1359,8 @@ def api_booking_staff():
         if (booking["location_id"] != loc_id or booking["appointment_time"] != appt_time.isoformat()
                 or booking["source"] != source
                 or (student and booking["student_id"] != student["id"])
-                or (not student and booking["student_name"] != new_name)):
+                or (not student and booking["student_name"] != new_name)
+                or any(booking[key] != value for key, value in contact.items())):
             return _err("预约请求编号已用于其他预约", 409)
         return receipt(booking["id"])
 
@@ -1360,7 +1384,7 @@ def api_booking_staff():
     shared = dict(appointment_time=appt_time, location_id=loc_id, capacity=SLOT_CAPACITY,
                   source=source, requester_name=advisor or requester or user.get("display_name") or "",
                   created_by=created_by, staff_request_id=request_id, notes=notes.strip(),
-                  single_parent=_booking_single_parent(family_status))
+                  single_parent=_booking_single_parent(family_status), **contact)
     try:
         if student:
             booking_id = _db.add_booking(
@@ -1479,7 +1503,9 @@ def api_booking_handoff(booking_id):
     denied = _handoff_forbidden(booking)
     if denied:
         return denied
-    return jsonify({"ok": True, "booking": _handoff_payload(booking)})
+    response = jsonify(ok=True, booking=_handoff_payload(booking))
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @bp.route("/api/booking/<int:booking_id>/handoff/account", methods=["POST"])
