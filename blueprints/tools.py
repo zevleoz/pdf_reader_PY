@@ -1015,7 +1015,7 @@ def _booking_contact_fields(data, *, required=False):
     if not isinstance(nickname, str) or len(nickname.strip()) > 100:
         return None, _err("学生常用名最多 100 字")
     if not isinstance(parent_name, str) or not parent_name.strip() or len(parent_name.strip()) > 100:
-        return None, _err("请填写家长法定姓名（最多 100 字）")
+        return None, _err("请填写家长姓名（最多 100 字）")
     phone = booking_signup.normalize_identifier(phone)
     if not phone.startswith("+") or "@" in phone:
         return None, _err("请输入有效的家长手机号")

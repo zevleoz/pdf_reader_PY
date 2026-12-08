@@ -87,9 +87,9 @@
                      {% if edit %}readonly{% else %}required{% endif %} />
             </label>
 
-            <label class="bk-field" for="fParentName"><span>家长法定姓名{{ '' if edit else ' *' }}</span>
+            <label class="bk-field" for="fParentName"><span>家长姓名{{ '' if edit else ' *' }}</span>
               <input class="inp" type="text" id="fParentName" name="parent_name" maxlength="100"
-                     placeholder="请输入家长法定姓名" value="{{ edit.parent_name if edit else '' }}"
+                     placeholder="请输入家长姓名" value="{{ edit.parent_name if edit else '' }}"
                      {% if edit %}readonly{% else %}required{% endif %} />
             </label>
 
@@ -467,7 +467,7 @@
         var parentPhone = parentPhoneEl.value.trim();
         var parentName = parentNameEl.value.trim();
         if (!edit && !parentPhone) { setError('请填写家长手机号。'); parentPhoneEl.focus(); return; }
-        if (!edit && !parentName) { setError('请填写家长法定姓名。'); parentNameEl.focus(); return; }
+        if (!edit && !parentName) { setError('请填写家长姓名。'); parentNameEl.focus(); return; }
         var advisor = advisorEl.value.trim();
         if (!edit && !advisor) { setError('请填写顾问姓名。'); advisorEl.focus(); return; }
         clearError();
