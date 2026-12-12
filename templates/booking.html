@@ -106,6 +106,13 @@
             <span>单亲家庭</span>
           </label>
           {% endif %}
+          {% if not edit or edit.understands_basic_chinese is not none %}
+          <label class="bk-check" for="fUnderstandsChinese">
+            <input type="checkbox" id="fUnderstandsChinese" name="understands_basic_chinese"
+                   {% if edit %}disabled{% if edit.understands_basic_chinese %} checked{% endif %}{% endif %} />
+            <span>学生能看懂基本中文</span>
+          </label>
+          {% endif %}
           <label class="bk-field" for="fNotes">备注（选填）
             <textarea class="inp" id="fNotes" name="notes" rows="2" maxlength="2000"
                       placeholder="请填入任何对测评有用的额外信息">{{ edit.notes if edit else "" }}</textarea>
@@ -191,6 +198,7 @@
       var advisorEl = document.getElementById('fAdvisor');
       var notesEl = document.getElementById('fNotes');
       var singleParentEl = document.getElementById('fSingleParent');
+      var understandsChineseEl = document.getElementById('fUnderstandsChinese');
       var summaryEl = document.getElementById('fSummary');
       var goBtn = document.getElementById('fGo');
       var initialGoText = goBtn.textContent;
@@ -439,7 +447,9 @@
         S.done = null; S.time = null; S.busy = false;
         submission = null; linkedCode = ''; registrationToken = '';
         nameEl.readOnly = false; nameEl.value = '';
+        nicknameEl.value = ''; parentPhoneEl.value = ''; parentNameEl.value = '';
         notesEl.value = '';
+        understandsChineseEl.checked = false;
         if (singleParentEl) singleParentEl.checked = false;
         goBtn.disabled = false; goBtn.textContent = initialGoText;
         formView.hidden = false; doneView.hidden = true; clearError();
@@ -484,6 +494,7 @@
           invite: S.invite
         };
         if (!edit) {
+          body.understands_basic_chinese = understandsChineseEl.checked;
           body.student_nickname = nicknameEl.value.trim();
           body.parent_phone = parentPhone;
           body.parent_name = parentName;
