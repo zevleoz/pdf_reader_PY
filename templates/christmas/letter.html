@@ -1,0 +1,65 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>凭远圣诞福利 · 致收到录取信的你</title>
+<link rel="stylesheet" href="/christmas/assets/style.css">
+<body><svg id="sky" aria-hidden="true"></svg><div id="snow" aria-hidden="true"></div>
+<section class="cover">
+<img class="logo" src="/branding/logo_inline.png" alt="凭远教育">
+<div class="heading"><div class="script" lang="en">Merry Christmas</div><h1>致收到录取信的你</h1></div>
+<button class="open" aria-label="拆开凭远圣诞来信">
+<span class="envelope" aria-hidden="true">
+<span class="insert">Y4</span>
+<svg class="piece pocket" viewBox="0 0 492 300">
+<defs>
+<linearGradient id="side" x2=".9" y2="1"><stop stop-color="#d54539"/><stop offset=".45" stop-color="#b02427"/><stop offset="1" stop-color="#8b1320"/></linearGradient>
+<linearGradient id="base" x2=".2" y2="1"><stop stop-color="#921422"/><stop offset="1" stop-color="#c83230"/></linearGradient>
+<linearGradient id="top" x2=".35" y2="1"><stop stop-color="#e04d40"/><stop offset="1" stop-color="#b11c25"/></linearGradient>
+<linearGradient id="gold" x2=".75" y2="1"><stop stop-color="#935117"/><stop offset=".27" stop-color="#ffe3a0"/><stop offset=".51" stop-color="#deb064"/><stop offset=".78" stop-color="#a96724"/><stop offset="1" stop-color="#ffdc89"/></linearGradient>
+</defs>
+<path fill="url(#side)" d="M0 0L246 169 492 0V295Q492 300 487 300H5Q0 300 0 295Z"/>
+<path fill="url(#base)" stroke="#8c1e22" d="M0 297L226 138Q246 125 266 138L492 297Q491 300 485 300H6Q1 300 0 297"/>
+<g fill="#ffdb9f" text-anchor="middle"><text x="246" y="261" font-size="18" letter-spacing="5" font-family="Songti SC,serif">凭远圣诞福利</text><path d="M139 254l27 -1 -27 -1 -4 -4 -4 5 4 5zm214 0l-27 -1 27 -1 4 -4 4 5 -4 5z"/></g>
+</svg>
+<svg class="piece flap" viewBox="0 0 492 300">
+<path fill="url(#top)" d="M0 4Q0 0 6 0H486Q492 0 492 4V9L262 178Q246 190 230 178L0 9Z"/>
+<path fill="none" stroke="#efb77b" stroke-width="1.3" d="M2 2L231 169Q246 181 261 169L490 2"/>
+<g fill="#f6c887"><path id="star" d="M246 23Q247 37 257 38Q247 39 246 53Q245 39 235 38Q245 37 246 23"/><use href="#star" transform="translate(90 44) scale(.5)"/><use href="#star" transform="translate(156 44) scale(.5)"/><circle cx="197" cy="32" r="1.8"/><circle cx="295" cy="32" r="1.8"/><circle cx="246" cy="86" r="2"/></g>
+</svg>
+<svg class="seal" viewBox="0 0 100 100">
+<path fill="url(#gold)" stroke="#ffdb8c" d="M50 3C63 1 68 7 77 11S93 26 95 38S100 56 94 68S84 86 71 92S49 99 38 96S17 89 10 79S2 59 3 47S4 24 17 15S37 2 50 3Z"/>
+<circle cx="50" cy="50" r="40" fill="#99541b" stroke="#f9cf7a" stroke-width="2"/>
+<circle cx="50" cy="51" r="37" fill="url(#gold)"/>
+<circle cx="50" cy="51" r="33" stroke="#94531b" stroke-dasharray="1 4" stroke-width="2" fill="none"/>
+<g id="tree" fill="none" stroke-linejoin="round" stroke-width="2.5" stroke-linecap="round"><path d="M50 34L38 48L44 47L33 58L41 57L29 68H71L59 57L67 58L56 47L62 48ZM50 68V74M50 24V30M47 27H53"/></g>
+<use href="#tree" stroke="#ffe5a1" y="1.4"/><use href="#tree" stroke="#884919"/>
+</svg></span>
+<span class="hint">轻触拆信</span></button></section>
+<main hidden><article class="paper">
+<div class="kicker">凭远圣诞福利 · Y4 测评邀请</div>
+<h2 tabindex="-1">恭喜你，早申录取了！</h2>
+<p>申请季里，你用一篇篇文书向大学介绍自己。这个圣诞节，凭远想送你一次 <strong>Y4 测评</strong>，陪你从另一个角度认识自己。</p>
+<p><strong>走进大学，我有哪些优势可以依靠？又有哪些地方需要提前做准备？</strong></p>
+<p>也许你很擅长独立解决问题，却常常等到压力太大才开口求助。到了大学，知道什么时候该找同伴或教授聊聊，和独立思考一样重要。</p>
+<p>通过小游戏和问卷，Y4 帮你从心力、精力、学习力和生涯力四个方面，看见自己的长处，也留意那些容易忽略的困难。</p>
+<p>和导师一起读读报告，想想大一第一学期怎么安排学习和生活。以后选择实习、探索职业方向时，这份对自己的了解也能帮你做决定。</p>
+<div class="sign">圣诞快乐，<br>麦田家庭研究院</div>
+<a class="cta" href="/booking/early-decision">预约我的 Y4 测评　→</a>
+<button class="back">重新拆信</button>
+</article></main>
+<script src="/christmas/assets/scene.js"></script>
+<script>
+const cover=document.querySelector('.cover'),main=document.querySelector('main'),openBtn=document.querySelector('.open')
+function showLetter(animate){
+ if(animate){cover.style.position='fixed';cover.style.width='100%';setTimeout(()=>{if(main.hidden)return;cover.hidden=true;cover.removeAttribute('style')},790)}else cover.hidden=true;main.hidden=false;main.classList.toggle('reveal',animate)
+ document.querySelector('h2').focus({preventScroll:true})
+}
+openBtn.onclick=()=>{
+ if(cover.classList.contains('go'))return
+ cover.classList.add('go')
+ if(matchMedia('(prefers-reduced-motion:reduce)').matches)showLetter(false)
+ else setTimeout(()=>showLetter(true),1530)
+}
+document.querySelector('.back').onclick=()=>{
+ main.hidden=true;cover.hidden=false;cover.removeAttribute("style");cover.classList.remove('go');openBtn.focus()
+ if(location.hash)history.replaceState(null,'',location.pathname)
+}
+if(location.hash==='#letter')showLetter(false)
+</script></body></html>

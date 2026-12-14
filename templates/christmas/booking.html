@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>早申录取学生专属预约 · 凭远 Y4</title>
+<link rel="stylesheet" href="/christmas/assets/style.css">
+<link rel="stylesheet" href="/christmas/assets/booking.css">
+</head>
+<body>
+<svg id="sky" aria-hidden="true"></svg><div id="snow" aria-hidden="true"></div>
+<main>
+<article class="paper">
+<div class="kicker">凭远圣诞福利 · 早申录取学生专属</div>
+<form autocomplete="off" method="post" action="/api/booking/early-decision">
+<h1>预约 Y4 测评</h1>
+<small>请至少提前一天预约，所有时段均为北京时间。</small>
+<p role="alert" id="message" hidden></p>
+<div class="layout">
+<section id="schedule">
+<div class="row"><b>到访办公室</b><div id="offices" role="group" aria-label="到访办公室">
+</div></div>
+<div class="month row">
+<button type="button" id="prev" aria-label="上个月">‹</button>
+<b id="month" aria-live="polite"></b>
+<button type="button" id="next" aria-label="下个月">›</button>
+</div>
+<div class="week" aria-hidden="true"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
+<div id="days" role="group" aria-label="选择日期"></div>
+<div class="row times"><b id="day" aria-live="polite"></b><small>每场 2 小时 · 北京时间</small></div>
+<div id="slots" role="group" aria-label="选择开始时间"></div>
+<button type="button" class="cta mobile" id="continue" disabled>选择时段后填写信息</button>
+</section>
+<section id="details">
+<div class="row"><h2 tabindex="-1">学生信息</h2><button type="button" class="mobile edit">修改时间</button></div>
+<div class="summary" aria-live="polite"></div>
+<div class="pair">
+<label>学生姓名 *<input id="student" required pattern=".*\S.*" maxlength="100" placeholder="请输入姓名"></label>
+<label>顾问姓名 *<input id="advisor" required pattern=".*\S.*" maxlength="100" placeholder="请输入顾问姓名"></label>
+</div>
+<label>录取大学 *<input name="university" required pattern=".*\S.*" maxlength="100" placeholder="请输入录取大学名称"></label>
+<label class="check"><input type="checkbox" name="can_read_basic_chinese" required>可以看懂基础中文 *</label>
+<label>备注（选填）<textarea rows="2" maxlength="2000" placeholder="如有特殊情况，可在这里补充"></textarea></label>
+<button class="cta" id="confirm" disabled>确认预约　→</button>
+</section>
+</div>
+</form>
+<section id="receipt" hidden>
+<h2 tabindex="-1">Y4 测评预约成功</h2>
+<div class="summary"></div>
+<p id="who"></p>
+<p>请保存这份预约信息。如需修改，请联系你的顾问。</p>
+
+</section>
+<a class="back" href="/christmas/y4#letter">阅读圣诞来信</a>
+</article>
+</main>
+<script src="/christmas/assets/scene.js"></script>
+<script src="/christmas/assets/booking.js"></script>
+</body></html>

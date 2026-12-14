@@ -675,6 +675,23 @@ def api_minutes_delete(minutes_id):
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 500
     return jsonify({"ok": True})
+
+
+@bp.get("/christmas/y4")
+def christmas_letter():
+    return render_template("christmas/letter.html")
+
+
+@bp.get("/booking/early-decision")
+def early_decision_page():
+    return render_template("christmas/booking.html")
+
+
+@bp.get("/christmas/assets/<any('style.css','booking.css','scene.js','booking.js'):filename>")
+def christmas_asset(filename):
+    return send_file(BASE_DIR / "static" / "christmas" / filename)
+
+
 @bp.route("/booking")
 def booking_page():
     family = "invite" in request.args or request.args.get("family") == "1"
@@ -1038,7 +1055,12 @@ def api_booking_intake():
     return _create_booking_without_login(intake=True)
 
 
-def _create_booking_without_login(*, intake):
+@bp.post("/api/booking/early-decision")
+def api_early_decision_booking():
+    return _create_booking_without_login(intake=False, early_decision=True)
+
+
+def _create_booking_without_login(*, intake, early_decision=False):
     """Create a separate intake record without matching existing students by name."""
     data = request.get_json(force=True, silent=True)
     if not isinstance(data, dict):
@@ -1054,10 +1076,18 @@ def _create_booking_without_login(*, intake):
     if not isinstance(advisor, str) or len(advisor.strip()) > 100:
         return _err("请填写顾问姓名（最多 100 字）")
     advisor = advisor.strip()
-    if intake and not advisor:
+    if (intake or early_decision) and not advisor:
         return _err("请填写顾问姓名")
-    if intake and data.get("location_id") in (None, ""):
+    if (intake or early_decision) and data.get("location_id") in (None, ""):
         return _err("请选择办公室")
+    if early_decision:
+        university = data.get("school")
+        if not isinstance(university, str) or not 1 <= len(university.strip()) <= 100:
+            return _err("请填写录取大学（最多 100 字）")
+        if data.get("understands_basic_chinese") is not True:
+            return _err("请确认可以看懂基础中文")
+        if data.get("invite"):
+            return _err("请使用早申专属预约入口")
     appt_time, bad = _parse_appt(data)
     if bad:
         return bad
@@ -1097,15 +1127,17 @@ def _create_booking_without_login(*, intake):
         return bad
     school = data.get("school") or ""
     notes = data.get("notes") or ""
-    if not isinstance(school, str) or not isinstance(notes, str) or (intake and len(notes) > 2000):
+    if not isinstance(school, str) or not isinstance(notes, str) or ((intake or early_decision) and len(notes) > 2000):
         return _err("学校或备注格式错误")
+    if early_decision:
+        notes = f"【早申圣诞福利】录取大学：{school.strip()}\n{notes}".rstrip()
     try:
         student_id, booking_id = _db.create_booking_with_student(
         student_name=name,
         appointment_time=appt_time,
         advisor_name=advisor_name,
         school=school.strip(),
-        single_parent=_booking_single_parent(data.get("single_parent")),
+        single_parent="" if early_decision else _booking_single_parent(data.get("single_parent")),
         notes=notes,
         location_id=loc_id,
         match_existing=False,

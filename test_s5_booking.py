@@ -375,3 +375,27 @@ def test_route_returns_409_when_precheck_is_bypassed(app, monkeypatch):
     monkeypatch.setattr(tools_bp, "_slot_error", lambda *a, **k: None)  # 模拟两个请求都通过预检查
     assert _public(c, d, loc=sh, name="b1").status_code == 200
     assert _public(c, d, loc=sh, name="b2").status_code == 409
+
+
+def test_early_decision_booking(app, world, monkeypatch):
+    monkeypatch.setattr(tools_bp.feishu_notify, "notify_booking", lambda *args: None)
+    client = app.test_client()
+    assert b'/booking/early-decision' in client.get('/christmas/y4').data
+    page = client.get('/booking/early-decision').get_data(as_text=True)
+    assert '录取大学' in page and '单亲家庭' not in page
+    for filename in ('scene.js', 'style.css', 'booking.css', 'booking.js'):
+        assert client.get('/christmas/assets/' + filename).status_code == 200
+    endpoint = '/api/booking/early-decision'
+    body = dict(student_name='学生', advisor_name='顾问', school='示例大学',
+                understands_basic_chinese=True, location_id=_loc(BJ),
+                appointment_time=_iso(tools_bp._booking_now().date() + timedelta(days=1)))
+    for key in ('school', 'understands_basic_chinese', 'advisor_name', 'location_id'):
+        assert client.post(endpoint, json={k:v for k,v in body.items() if k != key}).status_code == 400
+    for extra in [dict(school='  '), dict(understands_basic_chinese=False), dict(understands_basic_chinese='true')]:
+        assert client.post(endpoint, json={**body, **extra}).status_code == 400
+    response = client.post(endpoint, json=body)
+    assert response.status_code == 200, response.json
+    with Session(world) as session:
+        booking = session.get(_db.Booking, response.json['booking_id'])
+        assert booking.school == '示例大学' and booking.understands_basic_chinese is True
+        assert '早申圣诞福利' in booking.notes
