@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { errorText, postJSON } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
-import { md, wdOf, type Loc, type Slot } from "./model";
+import { md, timeRange, wdOf, type Loc, type Slot } from "./model";
 
 const RULE = "余位以校区日历为准。";
 
@@ -53,7 +53,7 @@ export function SlotPanel({ slot, cap, loc, bookingHref, onClose }: {
   return (
     <div>
       <h3 className="text-[17px] font-bold">
-        {md(slot.date)} {wdOf(slot.date)} {slot.time}
+        {md(slot.date)} {wdOf(slot.date)} {timeRange(slot.time)}
         <small className="ml-2 text-[13px] font-normal text-mute">{loc.name}</small>
       </h3>
       <p className="mb-3 mt-1 text-[13px] text-mute">
@@ -126,7 +126,7 @@ export function WeekPanel({
               <span className="text-right font-mono text-[12.5px] text-mute">
                 {md(r.slot.date)} {wdOf(r.slot.date)}
                 <br />
-                {r.slot.time}
+                {timeRange(r.slot.time)}
               </span>
             </button>
           ))
@@ -151,19 +151,20 @@ export function SendPanel({
   onClose: () => void;
   notify: (t: string, kind?: "ok" | "error") => void;
 }) {
+  const [source, setSource] = React.useState("internal");
   const [invite, setInvite] = React.useState("");
   const [inviteErr, setInviteErr] = React.useState("");
   React.useEffect(() => {
     let live = true;
     setInvite("");
     setInviteErr("");
-    postJSON<{ url: string }>("/api/bookings/invite", { location_id: loc.id, source: "internal" })
+    postJSON<{ url: string }>("/api/bookings/invite", { location_id: loc.id, source })
       .then((r) => live && setInvite(window.location.origin + r.url))
       .catch((e) => live && setInviteErr(errorText(e, "无法生成邀请链接")));
     return () => {
       live = false;
     };
-  }, [loc.id]);
+  }, [loc.id, source]);
   const url = invite || window.location.origin + "/booking?family=1&loc=" + loc.id;
   async function copy() {
     try {
@@ -195,6 +196,13 @@ export function SendPanel({
           ))}
         </select>
       ) : null}
+      <label className="mb-3 flex items-center gap-3 text-sm">预约来源
+        <select className="h-9 flex-1 border border-line bg-background px-2" value={source}
+          onChange={e => setSource(e.target.value)}>
+          <option value="internal">内部代约</option>
+          <option value="referral">顾问预约</option>
+        </select>
+      </label>
       <iframe
         key={loc.id}
         title="预约页预览"
@@ -205,7 +213,7 @@ export function SendPanel({
       {inviteErr ? <p className="mb-2 text-[13px] text-attention">{inviteErr}</p> : null}
       <div className={cn("mb-3 whitespace-pre-wrap break-all bg-sunk p-3 text-[13.5px] leading-relaxed")}>{url}</div>
       <Button className="w-full shadow-none" onClick={copy} disabled={!invite}>
-        {invite ? "复制邀请链接和话术" : "正在生成邀请链接…"}
+        {invite ? "复制邀请链接" : "正在生成邀请链接…"}
       </Button>
     </div>
   );

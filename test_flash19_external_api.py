@@ -169,7 +169,18 @@ def test_route_map_matches_inventory_and_methods(world):
     found = {str(rule): set(rule.methods) for rule in application.url_map.iter_rules()
              if str(rule).startswith(("/api/v1/", "/api/partners/v1/", "/api/internal/partners/v1/"))}
     assert found == F19_RULES
-    assert len(list(application.url_map.iter_rules())) == 326
+    rules = list(application.url_map.iter_rules())
+    institute = [(rule.rule, sorted(rule.methods - {"OPTIONS", "HEAD"}))
+                 for rule in rules if rule.rule.startswith("/api/institute/")]
+    assert sorted(institute) == [
+        ("/api/institute/activity", ["GET"]),
+        ("/api/institute/calendar", ["GET"]),
+        ("/api/institute/calendar", ["PUT"]),
+        ("/api/institute/team", ["GET"]),
+        ("/api/institute/team/<int:booking_id>", ["GET"]),
+        ("/api/institute/team/<int:booking_id>", ["POST"]),
+    ]
+    assert len(rules) == 340 + len(institute)
 
 
 def test_v1_health_auth_and_error_envelope(world, monkeypatch):

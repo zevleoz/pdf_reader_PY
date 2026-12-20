@@ -202,7 +202,9 @@ export default function Workbench() {
                 </section>
               ) : (
                 <UpcomingList rows={data.upcoming} bookingsLink={bookingsLink}
-                  actions={boot.user.is_assessor ? (
+                  actions={boot.user.role==="admin" ? (
+                    <Link to="/calendar" className="border-r border-line pr-3 text-[12.5px] font-semibold text-ink hover:underline">My availability</Link>
+                  ) : boot.user.is_assessor ? (
                     <button type="button" ref={availabilityTrigger}
                       aria-controls="workbench-schedule" onClick={() => setShowAvailability(true)}
                       className="border-r border-line pr-3 text-[12.5px] font-semibold text-ink hover:underline">

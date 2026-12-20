@@ -11,7 +11,7 @@ export default function PageHeader({ title, sub, actions, titleAction }: {
   const { setTitle } = useCrumb();
 
   React.useEffect(() => {
-    document.title = title + " · 凭远 APP·ARK";
+    document.title = title + " · 麦田 Family Institute";
   }, [title]);
 
   React.useEffect(() => {

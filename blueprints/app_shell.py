@@ -61,7 +61,7 @@ def api_app_boot():
         "user": {
             "display_name": user["display_name"],
             "role": role,
-            "role_label": app_utils.ROLE_LABELS.get(role, role),
+            "role_label": app_utils.role_label(role),
             "is_assessor": int(user.get("is_assessor") or 0),
             "office_id": user.get("office_id"),
         },

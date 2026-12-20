@@ -739,6 +739,7 @@ def booking_page():
     bookings = _db.staff_bookings(user["user_id"]) if mine else []
     for record in bookings:
         record["can_manage"] = _may_manage_own_booking(record, now, offices)
+        record["ends_at"] = record["appointment_time"] + _db.SESSION_DURATION
     template = "my_bookings.html" if mine else "booking.html"
     response = make_response(render_template(template, staff=staff, edit=edit, linked=linked,
                                               back=back, bookings=bookings,
@@ -826,7 +827,7 @@ def api_staff_booking_options():
     bad = bad or _date_window_error(day)
     if bad:
         return bad
-    return jsonify(ok=True, slots=_availability_slots(day, loc_id))
+    return _available_date(day, loc_id)
 
 
 def _booking_now():
@@ -898,6 +899,14 @@ def api_locations():
     # 账号管理需要看到已停用但仍有授权的办公室，避免主办公室标记消失。
     wants_inactive = request.args.get("include_inactive") in ("1", "true")
     show_inactive = wants_inactive and current_user().get("role") in ("admin", "advisor")
+    if request.args.get("bookable") == "1":
+        today = _booking_now().date()
+        end = today + timedelta(days=BOOKING_MAX_DAYS_AHEAD)
+        rows = []
+        for office in _db.list_locations():
+            days = _open_days(office["id"], today + timedelta(days=1), end)
+            rows.append(dict(id=office["id"], name=office["name"], can_book=any(days.values())))
+        return jsonify(ok=True, locations=rows)
     rows = _db.list_locations(active_only=not show_inactive)
     return jsonify({"ok": True, "locations": [
         {"id": l["id"], "name": l["name"], **({"active": l["active"]} if show_inactive else {})}
@@ -911,7 +920,7 @@ BOOKING_SOURCE_LABELS = {
     "internal": "内部代约",
     "parent": "家长预约",
     "walk_in": "到店",
-    "referral": "转介绍",
+    "referral": "顾问预约",
     "other": "其他",
 }
 
@@ -1119,9 +1128,11 @@ def _create_booking_without_login(*, intake, early_decision=False):
         requester_name = ""
         created_by = None
         advisor_name = advisor
-    if intake:
+    if intake and not invite_data and data.get("family_booking") is not True:
         source = "internal"
         advisor_name = requester_name = advisor
+    elif intake:
+        advisor_name = advisor_name or advisor
     bad = _date_window_error(appt_time.date()) or _slot_error(loc_id, appt_time, public=True)
     if bad:
         return bad
@@ -1158,7 +1169,7 @@ def _create_booking_without_login(*, intake, early_decision=False):
         raise
     feishu_notify.notify_booking(booking_id, "created")
     result = {"ok": True, "booking_id": booking_id, "student_id": student_id}
-    if intake and not invite:
+    if intake and not invite and source == "internal":
         created_at = _db.booking_signup_created_at(booking_id)
         if created_at:
             result["registration_token"] = booking_signup.grant(booking_id, created_at)
@@ -1296,7 +1307,7 @@ def api_bookings_week():
         start = today - timedelta(days=today.weekday())
     avail = _db.get_availability_range(start, start + timedelta(days=6), loc_id)
     bookings = _db.get_week_bookings(loc_id, start)
-    capacities = _db.slot_capacity_range(start, start + timedelta(days=6), loc_id)
+    capacities, free = _db.office_schedule(start, start + timedelta(days=6), loc_id)
     scope = _advisor_scope()
     cells = []
     for i in range(7):
@@ -1316,7 +1327,7 @@ def api_bookings_week():
                 "past": slot_dt < now,
                 "count": len(here),
                 "capacity": cell_capacity,
-                "assessors": _db.get_slot_assessors(loc_id, slot_dt),
+                "assessors": free.get((d, t), []),
                 "bookings": [{"id": b["id"], "student_name": b["student_name"],
                               "student_code": b["student_code"], "status": b["status"],
                               "assessor_id": b.get("assessor_id"),
@@ -1325,7 +1336,7 @@ def api_bookings_week():
             })
     loc = _db.get_location(loc_id)
     return jsonify({"ok": True, "start": start.isoformat(), "capacity": SLOT_CAPACITY,
-                    "location": {"id": loc["id"], "name": loc["name"],
+                    "location": {"id": loc["id"], "name": loc["name"], "staffed": _db.team_scheduling(),
                                  "updated_at": loc["updated_at"]},
                     "slots": cells})
 
@@ -1637,7 +1648,8 @@ def api_booking_assign(booking_id):
     if not _admin_office_allowed(booking["location_id"]):
         return _err("无权管理该办公室", 403)
     try:
-        _db.assign_booking_assessor(booking_id, assessor_id)
+        _db.assign_booking_assessor(booking_id, assessor_id,
+                                    office_ids=_db.list_user_office_ids(current_user()["user_id"]))
     except ValueError as e:
         return _err(str(e), 409 if "已有" in str(e) else 400)
     return jsonify({"ok": True, "booking": _db.get_booking_detail(booking_id)})
@@ -1650,6 +1662,8 @@ def api_assessor_availability():
     user = _db.get_user_by_id(current_user().get("user_id") or 0)
     if not user or not user.get("is_assessor"):
         return _err("当前账号不是测评师", 403)
+    if request.method == "POST" and user["role"] == "admin" and _db.team_scheduling():
+        return _err("请在 My availability 中修改个人排班", 409)
     authorized = set(_db.list_user_office_ids(user["id"]))
     offices = [{"id": l["id"], "name": l["name"]}
                for l in _db.list_locations(active_only=True) if l["id"] in authorized]
@@ -1692,7 +1706,7 @@ def api_assessor_availability():
             "office_id": loc_id,
             "offices": offices,
             "requires_office": len(offices) > 1,
-            "default_available": _db.assessor_default_available(user["username"]),
+            "default_available": not _db.team_scheduling() and _db.assessor_default_available(user["username"]),
             "availability": _db.list_assessor_availability(
                 user["id"], start, days, loc_id),
         })
@@ -1734,14 +1748,33 @@ def api_get_availability():
     loc_id, bad = _resolve_location(request.args.get("loc"), active_only=True)
     if bad:
         return bad
-    return jsonify(ok=True, date=date_str, location_id=loc_id,
-                   slots=_availability_slots(date_val, loc_id))
+    return _available_date(date_val, loc_id)
 
 
-def _availability_slots(date_val, loc_id):
+def _available_date(date_val, loc_id):
+    exclude = None
+    if "edit" in request.args:
+        user = current_user() if is_authenticated() else {}
+        bid = request.args.get("edit", type=int)
+        if not bid or user.get("role") not in ("admin", "advisor", "front", "booking"):
+            abort(403)
+        rows = _db.staff_bookings(user["user_id"], booking_id=bid)
+        if not rows or not _may_manage_own_booking(rows[0], _booking_now(), _owned_offices(user)):
+            abort(403)
+        if rows[0]["location_id"] == loc_id and rows[0]["appointment_time"].date() == date_val:
+            exclude = rows[0]
+    return jsonify(ok=True, date=date_val.isoformat(), location_id=loc_id,
+                   slots=_availability_slots(date_val, loc_id, exclude))
+
+
+def _availability_slots(date_val, loc_id, exclude=None):
     entries = _db.get_availability(date_val, loc_id)
     booking_counts = _db.get_slot_booking_counts(date_val, loc_id)
-    capacities = _db.slot_capacity_range(date_val, date_val, loc_id).get(date_val.isoformat(), {})
+    if exclude:
+        original = exclude["appointment_time"].strftime("%H:%M")
+        booking_counts[original] = max(0, booking_counts.get(original, 0) - 1)
+    capacities = _db.office_schedule(date_val, date_val, loc_id,
+                                    exclude_id=exclude["id"] if exclude else None)[0][date_val.isoformat()]
     # Build full slot list: no record = available (admin closes slots manually)
     all_slots = []
     available_map = {e["time_slot"]: e["is_available"] for e in entries}
@@ -1771,28 +1804,31 @@ def api_internal_availability_month():
     return _availability_month(public=False)
 
 
+def _open_days(loc_id, start, end):
+    calendar = _db.get_availability_range(start, end, loc_id)
+    counts = _db.get_booking_counts_range(start, end, loc_id)
+    capacities = _db.slot_capacity_range(start, end, loc_id, SLOT_CAPACITY)
+    result = {}
+    for day, limits in capacities.items():
+        closed = {r["time_slot"] for r in calendar.get(day, ()) if not r["is_available"]}
+        result[day] = any(t not in closed and counts.get(day, {}).get(t, 0) < limit
+                          for t, limit in limits.items())
+    return result
+
+
 def _availability_month(*, public):
     loc_id, bad = _resolve_location(request.args.get("loc"), active_only=True)
     if bad:
         return bad
     today = _booking_now().date()
     end = today + timedelta(days=BOOKING_MAX_DAYS_AHEAD)
-    range_data = _db.get_availability_range(today, end, loc_id)
-    booking_counts = _db.get_booking_counts_range(today, end, loc_id)
-    capacities = _db.slot_capacity_range(today, end, loc_id, SLOT_CAPACITY)
     response = {"ok": True, "location_id": loc_id, "start": today.isoformat(), "end": end.isoformat()}
     if public:
-        days = {}
-        for offset in range((end - today).days + 1):
-            day = (today + timedelta(days=offset)).isoformat()
-            openings = {item["time_slot"]: item["is_available"] for item in range_data.get(day, ())}
-            days[day] = any(openings.get(slot, True)
-                            and booking_counts.get(day, {}).get(slot, 0)
-                            < capacities.get(day, {}).get(slot, SLOT_CAPACITY)
-                            for slot in _db.TIME_SLOTS)
-        response["open_days"] = days
+        response["open_days"] = _open_days(loc_id, today, end)
     else:
-        response.update(data=range_data, bookings=booking_counts, capacity=capacities)
+        response.update(data=_db.get_availability_range(today, end, loc_id),
+                        bookings=_db.get_booking_counts_range(today, end, loc_id),
+                        capacity=_db.slot_capacity_range(today, end, loc_id, SLOT_CAPACITY))
     return jsonify(response)
 
 
@@ -2332,3 +2368,101 @@ def prompt_lab_y4_export_json():
     payload = _build_y4_payload(items, interpretation, student, student_name)
     return jsonify({"ok": True, "json": payload,
                     "filename": f"Y4数据_{student_name.replace(' ', '').replace('/', '_')}.json"})
+
+
+@bp.get("/api/institute/calendar")
+@role_required("L1", "L2", "admin")
+def personal_calendar():
+    import institute
+    try:
+        return jsonify(ok=True, **institute.calendar(current_user()["user_id"]))
+    except PermissionError as exc:
+        return _err(str(exc), 403)
+
+
+@bp.put("/api/institute/calendar")
+@role_required("L1", "L2", "admin")
+@_csrf_required
+def publish_calendar():
+    import institute
+    import app_utils
+    try:
+        uid = current_user()["user_id"]
+        institute.publish(uid, request.get_json(silent=True))
+        app_utils.invalidate_session_user(uid)
+        return personal_calendar()
+    except PermissionError as exc:
+        return _err(str(exc), 403)
+    except institute.CalendarConflict as exc:
+        return _err(str(exc), 409)
+    except ValueError as exc:
+        return _err(str(exc))
+
+
+@bp.get("/api/institute/activity")
+@role_required("admin")
+def institute_activity():
+    import institute
+    view = request.args.get("view", "bookings")
+    page = request.args.get("page", 1, type=int)
+    if view not in ("bookings", "referrals", "reports") or not 1 <= page <= 1000000:
+        return _err("列表参数无效")
+    data = institute.activity(view, request.args.get("q", "").strip()[:100], page,
+                              office_ids=_db.list_user_office_ids(current_user()["user_id"]))
+    if view != "reports":
+        for row in data["rows"]:
+            row["source"] = _source_label(row["source"])
+    return jsonify(ok=True, **data)
+
+
+@bp.get("/api/institute/team")
+@role_required("admin")
+def institute_team():
+    import institute
+    today = _booking_now().date()
+    try:
+        day = date.fromisoformat(request.args.get("date", ""))
+    except ValueError:
+        return _err("请选择日期")
+    if not today < day <= today + timedelta(days=BOOKING_MAX_DAYS_AHEAD):
+        return _err("请选择可预约周期内的日期")
+    offices = _db.list_user_office_ids(current_user()["user_id"])
+    response = jsonify(ok=True, **institute.team_day(day, offices, _booking_now()))
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@bp.get("/api/institute/team/<int:booking_id>")
+@role_required("admin")
+def team_candidates(booking_id):
+    return _team_assignment(booking_id)
+
+
+@bp.post("/api/institute/team/<int:booking_id>")
+@role_required("admin")
+@_csrf_required
+def team_assignment(booking_id):
+    return _team_assignment(booking_id)
+
+
+def _team_assignment(booking_id):
+    booking = _db.get_booking_detail(booking_id)
+    if not booking or not _admin_office_allowed(booking["location_id"]):
+        return _err("无权处理该预约", 403)
+    if (booking["status"] not in ("pending", "confirmed") or booking["assessor_id"] is not None
+            or datetime.fromisoformat(booking["appointment_time"]) < _booking_now()):
+        return _err("预约已更新，请刷新待分配列表", 409)
+    if request.method == "GET":
+        candidates = _db.get_assessor_candidates(booking) if _db.team_scheduling() else []
+        return jsonify(ok=True, candidates=[dict(id=c["id"], name=c["display_name"], level=c["level"]) for c in candidates])
+    data = request.get_json(silent=True)
+    if (not isinstance(data, dict) or type(data.get("assessor_id")) is not int
+            or type(data.get("office_id")) is not int or not isinstance(data.get("when"), str)):
+        return _err("请选择测评老师")
+    try:
+        _db.assign_booking_assessor(booking_id, data["assessor_id"], require_l1=True,
+                                    office_ids=_db.list_user_office_ids(current_user()["user_id"]),
+                                    expected=(data["office_id"], data["when"]))
+    except ValueError as exc:
+        return _err(str(exc), 409)
+    return jsonify(ok=True)

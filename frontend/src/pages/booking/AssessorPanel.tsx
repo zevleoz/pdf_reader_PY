@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { errorText, getJSON, postJSON } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
-import { addDays, md, todayKey, wdOf } from "./model";
+import { addDays, md, timeRange, todayKey, wdOf } from "./model";
 
 type Availability = Record<string, Record<string, boolean>>;
 type Avail = {
@@ -235,7 +235,7 @@ export default function AssessorPanel({ onClose, onSaved }: { onClose: () => voi
           <div
             ref={grid}
             aria-busy={busy}
-            className="grid min-w-[272px] select-none grid-cols-[36px_repeat(7,minmax(0,1fr))] gap-0.5 sm:grid-cols-[46px_repeat(7,minmax(0,1fr))]"
+            className="grid min-w-[306px] select-none grid-cols-[78px_repeat(7,minmax(0,1fr))] gap-0.5"
             onPointerDown={startRange}
             onPointerMove={moveRange}
             onPointerUp={finishRange}
@@ -262,7 +262,7 @@ export default function AssessorPanel({ onClose, onSaved }: { onClose: () => voi
             ))}
             {data.time_slots.map((time, slot) => (
               <React.Fragment key={time}>
-                <span className="flex items-center text-[11.5px] text-mute">{time}</span>
+                <span className="flex items-center text-[11.5px] text-mute">{timeRange(time)}</span>
                 {days.map((date, day) => {
                   const selected = preview && within(day, preview.from.day, preview.to.day)
                     && within(slot, preview.from.slot, preview.to.slot);
@@ -274,7 +274,7 @@ export default function AssessorPanel({ onClose, onSaved }: { onClose: () => voi
                       disabled={busy}
                       data-availability-day={day}
                       data-availability-slot={slot}
-                      aria-label={date + " " + time + (closed ? " 不可约" : " 可约")}
+                      aria-label={date + " " + timeRange(time) + (closed ? " 不可约" : " 可约")}
                       aria-pressed={!closed}
                       className={cn(
                         "h-8 touch-none text-[11px] outline-offset-[-2px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink sm:h-7",

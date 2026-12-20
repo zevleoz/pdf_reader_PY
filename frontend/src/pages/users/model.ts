@@ -1,10 +1,11 @@
-export type Role = "admin" | "advisor" | "viewer" | "front";
+export type Role = "L1" | "L2" | "L3" | "advisor" | "viewer" | "front";
 
 export type UserRow = {
   id: number;
   username: string;
   display_name: string;
   role: Role | string;
+  institute_level?: "L1" | "L2" | "L3" | null;
   advisor_name?: string;
   feishu_email?: string;
   feishu_open_id?: string;
@@ -16,6 +17,8 @@ export type UserRow = {
   is_assessor?: number;
   office_id?: number | null;
   office_ids?: number[];
+  calendar_days?: number;
+  calendar_office_id?: number | null;
 };
 
 export type ListResponse = { ok: boolean; users: UserRow[]; limited?: boolean; error?: string };
@@ -56,10 +59,12 @@ export function userOfficeIds(user: UserRow): number[] {
   return user.office_id == null ? [] : [user.office_id];
 }
 
-export const ROLE_LABEL: Record<string, string> = { admin: "管理员", advisor: "顾问", viewer: "只读", front: "前台", booking: "仅预约" };
+export const ROLE_LABEL: Record<string, string> = { L1: "L1", L2: "L2", L3: "L3", admin: "L3", advisor: "顾问", viewer: "只读", front: "前台", booking: "仅预约" };
 
 export const ROLE_DEFAULTS: Record<Role, { student_scope: string; detail_level: string; m1_access: boolean }> = {
-  admin: { student_scope: "all", detail_level: "full", m1_access: true },
+  L1: { student_scope: "none", detail_level: "summary", m1_access: false },
+  L2: { student_scope: "none", detail_level: "summary", m1_access: false },
+  L3: { student_scope: "all", detail_level: "full", m1_access: true },
   advisor: { student_scope: "own", detail_level: "full", m1_access: true },
   viewer: { student_scope: "all", detail_level: "summary", m1_access: false },
   front: { student_scope: "none", detail_level: "summary", m1_access: false },

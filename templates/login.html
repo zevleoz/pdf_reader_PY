@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>员工登录 · 凭远 APP·ARK</title>
+  <title>员工登录 · 麦田 Family Institute</title>
   <style>
     :root { --red:#E2001A; --ink:#111; --ink2:#333; --mute:#6B6B6B; --line:#E4E4E4; }
     * { box-sizing:border-box; }
@@ -62,7 +62,7 @@
     <section class="lg-r">
       <form id="loginForm" onsubmit="return false">
         <h2>员工登录</h2>
-        <p class="lg-sub">凭远研究院 · 员工账号</p>
+        <p class="lg-sub">麦田 Family Institute · 员工账号</p>
         <label>账号<input id="user" type="text" autocomplete="username" autofocus></label>
         <label>密码<input id="pwd" type="password" autocomplete="current-password"
           onkeydown="if (event.key === 'Enter') { doLogin(); }"></label>
@@ -118,7 +118,7 @@
 
         if (resp.ok && data.ok) {
           var next = new URLSearchParams(window.location.search).get('next');
-          window.location.href = safeNext(next);
+          window.location.href = ["L1", "L2"].includes(data.role) ? "/app/calendar" : safeNext(next);
           return;
         }
         if (resp.status === 429) {

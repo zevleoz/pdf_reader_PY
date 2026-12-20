@@ -192,7 +192,7 @@ def test_handoff_detail_payload_and_access_matrix(world):
     assert set(booking["account"]) == {"exists", "username", "is_active", "created_at"}
     assert booking["account"] == {"exists": False, "username": "", "is_active": 0,
                                   "created_at": None}
-    assert booking["source_label"] == "转介绍"
+    assert booking["source_label"] == "顾问预约"
     assert booking["appointment_date"] == today.isoformat()
     assert booking["appointment_slot"] == "10:00"
     assert "student_phone" not in booking and "notes" not in booking

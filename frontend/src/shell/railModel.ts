@@ -17,6 +17,7 @@ export type RailSection = { key: string; label: string; icon: LucideIcon; links:
 export type RailModel = { main: RailItem[]; old: RailSection[]; other: RailItem[] };
 
 const MAIN: { label: string; icon: LucideIcon; key: string }[] = [
+  { label: "研究院总览", icon: FileText, key: "institute" },
   { label: "工作台", icon: House, key: "workspace" },
   { label: "学生档案", icon: Users, key: "students" },
   { label: "预约", icon: CalendarDays, key: "tools.bookings" },

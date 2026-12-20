@@ -1,0 +1,97 @@
+.tm-page {--tm-line:#e7e4de;--tm-mute:#696863;--tm-leaf:#216250;--tm-red:#b32432;max-width:1220px;color:#252422;font-variant-numeric:tabular-nums;line-height:1.5}
+.tm-page :where(button,a,header,.tm-actions,.tm-tabs,.tm-switch,.tm-dates,.tm-counts,.tm-place,.tm-person,.tm-choices,.tm-filters,.tm-plan>div+div) {display:flex;align-items:center;gap:7px}
+.tm-page :is(button,a,select){transition:background .16s;cursor:pointer}
+.tm-page :is(button,a,select):focus-visible {outline:2px solid var(--tm-leaf);outline-offset:2px}
+.tm-page button:disabled {opacity:.4;cursor:default}
+.tm-page header {justify-content:space-between;flex-wrap:wrap;gap:14px}
+.tm-page h1 {font-size:36px;letter-spacing:-.04em;font-weight:700;line-height:1.35}
+.tm-page p {color:var(--tm-mute);font-size:13px;margin:6px 0 12px}
+.tm-page [role=alert]{color:var(--tm-red)}
+.tm-actions>* ,.tm-filters select {padding:0 13px;height:37px;border:1px solid var(--tm-line);border-radius:8px;font-size:13px;background:white}
+.tm-actions a,.tm-confirm {background:var(--tm-red);color:white;border:0}
+.tm-tabs {gap:32px;border-bottom:1px solid var(--tm-line);margin:8px 0 20px}
+.tm-tabs button {font-weight:600;padding:12px 0;border-bottom:2px solid transparent;color:var(--tm-mute);font-size:15px}
+.tm-tabs [aria-pressed=true] {border-color:var(--tm-red);color:#26251f}
+.tm-tabs b {padding:0 6px;min-width:21px;border-radius:6px;background:#fbe8e2;color:var(--tm-red);font-size:13px}
+.tm-dates {background:#f8f7f4;padding:6px;gap:5px;border-radius:12px}
+.tm-dates button {flex:1;justify-content:center;min-height:43px;font-size:13px;color:var(--tm-mute);border-radius:8px}
+.tm-dates button[aria-label] {flex:0 0 35px}
+.tm-dates b {color:#282621;font-size:15px}
+.tm-dates [aria-pressed=true],.tm-dates [aria-pressed=true] b {background:var(--tm-red);color:white}
+.tm-switch {margin:22px 0 10px}
+.tm-switch button {padding:8px 12px;border-radius:8px;font-weight:500;color:var(--tm-mute)}
+.tm-switch [aria-pressed=true] {background:#292923;color:white}
+.tm-switch>span,.tm-place span,.tm-person small {margin-left:auto;color:var(--tm-mute);font-size:13px}
+.tm-work {display:grid;grid-template-columns:minmax(0,1fr) clamp(292px,29%,360px);align-items:start;gap:clamp(20px,2.5vw,40px)}
+.tm-scroll {overflow:auto}
+.tm-matrix,.tm-detail {scroll-margin-top:12px}
+.tm-matrix table {width:100%;table-layout:fixed;border-spacing:4px;border-collapse:separate}
+.tm-matrix th {font-size:13px;font-weight:500;color:var(--tm-mute);padding:4px 0}
+.tm-matrix th:first-child {width:94px;text-align:left}
+.tm-matrix td button {background:#f6f5f2;border-radius:6px;height:35px;color:#85827a;justify-content:center;width:100%;font-size:13px}
+.tm-matrix td button[data-open=true],.tm-plan button[data-state=可接待],.tm-choices [aria-pressed=true] {background:#def1e9;color:var(--tm-leaf)}
+.tm-matrix td button[data-full=true],.tm-plan button[data-state=已有预约] {background:#fbe7e3;color:#963c36}
+.tm-matrix td button[aria-pressed=true] {box-shadow:0 0 0 1.5px var(--tm-red)}
+.tm-matrix td b {font-weight:600}
+.tm-matrix td button[data-open=true] b {font-size:16px}
+.tm-matrix td small {font-size:11px}
+.tm-detail {padding:19px 21px;border:1px solid var(--tm-line);border-radius:15px;box-shadow:0 4px 20px #38260809;position:sticky;top:10px}
+.tm-back {display:none}
+.tm-place {font-size:14px;font-weight:500}
+.tm-detail h2 {font-size:28px;font-weight:600;letter-spacing:-.035em;margin:10px 0}
+.tm-counts {gap:0;justify-content:space-between;margin:14px 0;font-size:12px;color:var(--tm-mute)}
+.tm-counts b {display:block;font-size:23px;font-weight:600;color:#292721}
+.tm-counts div:last-child b,.tm-person [data-state=可接待] {color:var(--tm-leaf)}
+.tm-detail p {font-size:12px}
+.tm-detail h3 {display:flex;align-items:center;justify-content:space-between;font-weight:600;padding:17px 0 9px;margin-top:18px;border-top:1px solid var(--tm-line)}
+.tm-detail h3 small {font-weight:400;color:var(--tm-mute)}
+.tm-person {padding:7px 0}
+.tm-person span {display:grid;place-items:center;width:31px;height:31px;background:#f5eee1;color:#966329;border-radius:50%;font-size:13px}
+.tm-person [data-state=已有预约] {color:#a34237}
+.tm-more,.tm-back {font-size:13px;color:var(--tm-red);padding:10px 0}
+.tm-filters,.tm-choices,.tm-plan>div+div {flex-wrap:wrap}
+.tm-filters {padding:10px 0 20px}
+.tm-filters p {margin:0 6px}
+.tm-plan {padding:18px 0;border-top:1px solid var(--tm-line);display:grid;grid-template-columns:130px 1fr;gap:12px}
+.tm-plan button {border-radius:6px;font-size:13px;padding:7px 9px;background:#f3f2ee}
+.tm-inbox article {border-bottom:1px solid var(--tm-line);padding:18px 0}
+.tm-request {display:grid;align-items:center;gap:8px;grid-template-columns:1fr 1fr 2fr auto}
+.tm-request button {padding:9px 12px;border-radius:8px;color:var(--tm-red);background:#fbefec;font-weight:600}
+.tm-choices {margin-top:16px;padding:14px;background:#faf9f6;border-radius:10px;gap:10px;font-size:13px}
+.tm-choices button {border:1px solid var(--tm-line);border-radius:8px;padding:8px 14px;background:white}
+.tm-choices .tm-confirm {background:var(--tm-red);margin-left:auto}
+.tm-choices [aria-pressed=true] {background:#def1e9;border-color:var(--tm-leaf)}
+.tm-inbox [role=status] {color:var(--tm-leaf);padding:12px;background:#e5f5ed;border-radius:8px;margin:16px 0}
+@media(hover:hover){
+  .tm-page button:enabled:hover,.tm-actions a:hover {box-shadow:inset 0 0 0 1px #685a4c88}
+}
+@media(max-width:1099px){
+  .tm-work {display:block}
+  .tm-detail {margin-top:20px;position:static}
+  .tm-back {display:flex;margin-bottom:10px}
+  .tm-dates button {flex-direction:column;gap:2px}
+  .tm-request {grid-template-columns:1fr 1fr auto}
+  .tm-request span:nth-child(3) {grid-row:2;grid-column:1/3}
+  .tm-request button {grid-column:3;grid-row:1/3}
+}
+@media(max-width:650px){
+  .tm-page h1 {font-size:28px}
+  .tm-page header {gap:4px}
+  .tm-tabs {margin:6px 0 16px}
+  .tm-dates {gap:2px;padding:4px 0}
+  .tm-dates button {font-size:11px;padding:4px 0}
+  .tm-dates button[aria-label] {flex-basis:18px}
+  .tm-dates b {font-size:12px}
+  .tm-switch {margin-top:14px;flex-wrap:wrap}
+  .tm-switch button {font-size:13px;padding:8px;gap:4px}
+  .tm-switch>span {display:none}
+  .tm-matrix th:first-child {width:80px;font-size:12px}
+  .tm-matrix table {min-width:282px}
+  .tm-matrix td button {height:43px;font-size:12px;flex-direction:column;gap:0;line-height:1.25}
+  .tm-matrix td small {font-size:10px}
+  .tm-plan {display:block}
+  .tm-request {font-size:13px;gap:6px}
+  .tm-request button {font-size:13px;padding:10px 7px}
+  .tm-choices .tm-confirm {width:100%;justify-content:center}
+  .tm-filters select {font-size:16px;max-width:47%}
+}

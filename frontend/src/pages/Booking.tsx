@@ -1,6 +1,6 @@
 import * as React from "react";
 import { shanghaiOfficeId } from "@/lib/offices";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { CalendarClock, ChevronLeft, ChevronRight, Pencil, Send } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,7 @@ import HandoffPanel from "./booking/HandoffPanel";
 import { SendPanel, SlotPanel, WeekPanel } from "./booking/Panels";
 import {
   TIMES,
+  timeRange,
   addDays,
   bookable,
   md,
@@ -79,6 +80,7 @@ export default function Booking() {
   const isAdmin = boot.user.role === "admin";
   const canBook = boot.user.role === "admin" || boot.user.role === "advisor";
   const [params, setParams] = useSearchParams();
+  const [showTeam, setShowTeam] = React.useState(false);
   const presetCode = params.get("student") || "";
 
   const [locs, setLocs] = React.useState<Loc[] | null>(null);
@@ -100,7 +102,7 @@ export default function Booking() {
   const [myAvail, setMyAvail] = React.useState(false);
   const [over, setOver] = React.useState<Record<string, boolean>>({});
   const [editNote, setEditNote] = React.useState("");
-  const [dayIdx, setDayIdx] = React.useState(() => firstDayIdx(mondayOf(todayKey())));
+  const [dayIdx, setDayIdx] = React.useState(() => firstDayIdx(weekStart));
   const [toasts, setToasts] = React.useState<Toast[]>([]);
   const toastId = React.useRef(0);
   const paint = React.useRef<Paint | null>(null);
@@ -218,11 +220,12 @@ export default function Booking() {
     setHandoffId(null);
     setMyAvail(false);
     setSel({ date: s.date, time: s.time });
-    const mon = mondayOf(s.date);
-    if (mon !== weekStart) {
-      setWeekStart(mon);
+    if (days.includes(s.date)) {
+      setDayIdx(days.indexOf(s.date));
+    } else {
+      setWeekStart(mondayOf(s.date));
       setDayIdx((parseDay(s.date).getDay() + 6) % 7);
-    } else setDayIdx((parseDay(s.date).getDay() + 6) % 7);
+    }
   }
 
   function shiftWeek(n: number) {
@@ -391,7 +394,9 @@ export default function Booking() {
             {edit ? "完成编辑" : "编辑开放时段"}
           </Button>
         ) : null}
-        {boot.user.is_assessor ? (
+        {boot.user.role === "admin" ? (
+          <Button asChild variant="outline"><Link to="/calendar"><CalendarClock/> My availability</Link></Button>
+        ) : boot.user.is_assessor && week && !week.location.staffed ? (
           <Button
             variant={myAvail ? "default" : "outline"}
             className={cn("shadow-none", !myAvail && "border-rule")}
@@ -426,19 +431,25 @@ export default function Booking() {
     </div>
   );
 
+  function teamLabel(s: Slot) {
+    const names = (s.assessors || []).map(a => a.display_name);
+    if (names.length > 1) return names[0] + " +" + (names.length - 1);
+    return names[0] || (s.count ? "已约 " + s.count : "—");
+  }
+
   const slotBtn = (s: Slot) => {
     const key = slotKey(s.date, s.time);
     const open = isOpen(s);
     const sCap = s.capacity ?? cap;
     const full = !bookable(s, cap) && !edit;
-    const teachersUnavailable = sCap === 0;
+    const teachersUnavailable = sCap === 0 && !s.count;
     const on = sel?.date === s.date && sel?.time === s.time;
-    const label = `${md(s.date)} ${s.time}`;
+    const label = `${md(s.date)} ${timeRange(s.time)}`;
     const names = (s.assessors || []).map((a) => a.display_name).join("、");
     if (s.past)
       return (
         <button key={key} disabled aria-label={label + " 不可预约"} className="flex h-7 cursor-not-allowed items-center justify-center gap-[3px] opacity-30">
-          <Dots n={s.count} cap={sCap} />
+          <Dots n={s.count} cap={Math.max(s.count, sCap)} />
         </button>
       );
     if (!open)
@@ -478,6 +489,7 @@ export default function Booking() {
       >
         {teachersUnavailable && s.count === 0
           ? <span className="text-xs text-mute">—</span>
+          : showTeam && !edit ? <span className="truncate px-1 text-xs">{teamLabel(s)}</span>
           : <Dots n={s.count} cap={Math.max(sCap, s.count)} />}
       </button>
     );
@@ -552,7 +564,7 @@ export default function Booking() {
                 className="inline-flex items-baseline gap-1.5 bg-sunk px-[11px] py-1.5 text-[14px] font-bold hover:bg-ink hover:text-background"
                 onClick={() => pickSlot(s)}
               >
-                {md(s.date)} {wdOf(s.date)} {s.time}
+                {md(s.date)} {wdOf(s.date)} {timeRange(s.time)}
                 <small className="text-[12.5px] font-medium opacity-70">余 {(s.capacity ?? cap) - s.count}</small>
               </button>
             ))}
@@ -568,6 +580,15 @@ export default function Booking() {
             </div>
           ) : null}
 
+          {isAdmin && !edit && <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex gap-1 bg-sunk p-1">
+              {[false, true].map(team => <button key={String(team)} aria-pressed={team === showTeam}
+                className="px-3 py-1.5 aria-pressed:bg-white aria-pressed:font-semibold"
+                onClick={() => setShowTeam(team)}>{team ? "老师姓名" : "预约余位"}</button>)}
+            </div>
+            <Link to="/team" className="font-semibold text-hl hover:underline">团队排班 ↗</Link>
+            {week && <span className="text-mute">{week.location.staffed ? "按团队开放时段计算余位" : "沿用办公室日历"}</span>}
+          </div>}
           <div className="mb-2 flex items-center gap-2">
             <Button variant="outline" size="sm" className="border-rule px-2 shadow-none" aria-label="上一周" onClick={() => shiftWeek(-7)}>
               <ChevronLeft />
@@ -583,6 +604,7 @@ export default function Booking() {
                   ? "正在载入 " + loc.name + " · " + range + "…"
                   : ""}
             </span>
+            {showTeam && !edit ? <span className="ml-auto hidden text-xs text-mute md:block">选择时段查看可接待人员和预约</span> :
             <span className="ml-auto hidden items-center gap-2.5 text-[12.5px] text-mute md:flex">
               <span className="inline-flex items-center gap-1 text-ink">
                 <Dots n={0} cap={1} />
@@ -592,14 +614,14 @@ export default function Booking() {
                 <Dots n={1} cap={1} />
                 <span className="text-mute">已约</span>
               </span>
-            </span>
+            </span>}
           </div>
 
           {!week ? (
             <Skeleton className="h-[420px] w-full" />
           ) : (
             <>
-              <div className="hidden select-none grid-cols-[50px_repeat(7,minmax(0,1fr))] gap-0.5 md:grid" {...paintHandlers}>
+              <div className="hidden select-none grid-cols-[86px_repeat(7,minmax(0,1fr))] gap-0.5 md:grid" {...paintHandlers}>
                 <span />
                 {days.map((d) => (
                   <div key={d} className="mb-0.5 border-b border-rule px-0.5 pb-1.5 pt-1 text-[12.5px] leading-tight text-mute">
@@ -611,7 +633,7 @@ export default function Booking() {
                 ))}
                 {TIMES.map((t) => (
                   <React.Fragment key={t}>
-                    <span className="flex items-center text-[12px] font-medium text-mute">{t}</span>
+                    <span className="flex items-center text-[12px] font-medium text-mute tabular-nums">{timeRange(t)}</span>
                     {days.map((d) => {
                       const s = slotMap.get(slotKey(d, t));
                       return s ? slotBtn(s) : <span key={d} />;
@@ -640,7 +662,7 @@ export default function Booking() {
                     </button>
                   ))}
                 </div>
-                <div className="grid grid-cols-3 gap-1" {...paintHandlers}>
+                <div className="grid grid-cols-2 gap-1" {...paintHandlers}>
                   {TIMES.map((t) => {
                     const s = slotMap.get(slotKey(dayDate, t));
                     if (!s) return null;
@@ -667,8 +689,8 @@ export default function Booking() {
                           else if (event.detail === 0) toggleDay(s);
                         }}
                       >
-                        {t}
-                        <small className="text-[11.5px] font-normal opacity-70">{!open ? "未开放" : sCap === 0 ? "老师均不可约" : "余 " + Math.max(0, left)}</small>
+                        {timeRange(t)}
+                        <small className="max-w-full truncate text-[11.5px] font-normal opacity-70">{!open ? "未开放" : showTeam && !edit ? teamLabel(s) : sCap === 0 ? "老师均不可约" : "余 " + Math.max(0, left)}</small>
                       </button>
                     );
                   })}

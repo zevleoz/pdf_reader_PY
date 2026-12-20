@@ -165,7 +165,7 @@ def can_use_m1() -> bool:
 _SESSION_USER_TTL = 60
 _SESSION_USER_CACHE: dict = {}
 _SESSION_SYNC_FIELDS = ("role", "advisor_name", "student_scope", "detail_level", "m1_access",
-                        "m1_admin", "is_assessor", "office_id")
+                        "m1_admin", "is_assessor", "office_id", "institute_level")
 
 
 def invalidate_session_user(user_id) -> None:
@@ -400,12 +400,19 @@ def minutes_scoped(f):
 # ---------------------------------------------------------------------------
 # 管理端导航与模板上下文（Agent B Layout 契约：02-admin-ui-framework.md 5.3/5.4）
 # ---------------------------------------------------------------------------
-ROLE_LABELS = {"admin": "管理员", "advisor": "顾问", "viewer": "只读", "front": "前台", "booking": "仅预约"}
+ROLE_LABELS = {"L2": "L2", "L1": "L1", "admin": "L3", "advisor": "顾问", "viewer": "只读", "front": "前台", "booking": "仅预约"}
+
+def role_label(role):
+    if role == "admin" and session.get("institute_level") == "L2":
+        return "L2"
+    return ROLE_LABELS.get(role, role)
+
 
 # 七组导航严格按 spec 5.1。key 即 ``nav_active`` 取值；子项 ``roles`` 缺省表示
 # 所有已登录角色可见，显式声明时按角色过滤（过滤后无可见项的分组整组隐藏）。
 ADMIN_NAV = [
     {"key": "workspace", "title": "工作台", "links": [
+        {"key": "institute", "label": "研究院总览", "href": "/app/institute", "icon": "grid", "roles": ("admin",)},
         {"key": "workspace", "label": "工作台", "href": "/app/workbench", "icon": "grid"},
     ]},
     {"key": "students", "title": "学生", "links": [
@@ -478,6 +485,8 @@ def nav_for_role(role: str) -> List[dict]:
     当前页高亮与分组展开由模板依据 ``nav_active`` 计算，本函数不感知请求视图。
     前台账号只保留预约交接一个入口，不进入档案/报告后台。
     """
+    if role in ("L1", "L2"):
+        return []
     if role == "front":
         return [dict(g) for g in FRONT_NAV]
     groups = []
@@ -501,6 +510,21 @@ def register_front_desk_guard(app) -> None:
         if not is_authenticated():
             return None
         role = session.get("role")
+        if role in ("L1", "L2"):
+            if path in ("/", "/platforms", "/app", "/app/"):
+                return redirect("/app/calendar")
+            if path == "/m1/assets/login_crest_white.png":
+                return None
+            if request.endpoint in {
+                "auth.login_page", "auth.api_admin_login", "auth.api_admin_logout", "auth.logout",
+                "app_shell.app_assets", "app_shell.api_app_boot", "tools.personal_calendar", "tools.publish_calendar",
+                "auth.api_account_password",
+                "favicon",
+            } or (request.endpoint == "app_shell.app_page" and path == "/app/calendar"):
+                return None
+            if _is_api_request():
+                return jsonify(ok=False, error="此账号仅可管理本人排班"), 403
+            abort(403)
         if role == "booking":
             if path in ("/", "/platforms"):
                 return redirect("/booking?mine=1")
@@ -549,7 +573,7 @@ def staff_rail_groups(groups):
     if "workspace" not in links:
         return groups
     layout = [
-        ("main", "", ("workspace", "students", "tools.bookings")),
+        ("main", "", ("institute", "workspace", "students", "tools.bookings")),
         ("first_touch", "First Touch", ("first_touch", "first_touch.guide")),
         ("insights", "洞察", ("insights.dashboard", "insights.y4-signals")),
         ("tools", "工具", ("generate", "tools.bank", "tools.transcript", "tools.internal",
@@ -577,7 +601,7 @@ def register_admin_context(app) -> None:
         groups = nav_for_role(role)
         return {
             "current_role": role,
-            "current_role_label": ROLE_LABELS.get(role, role),
+            "current_role_label": role_label(role),
             "current_display_name": session.get("display_name") or "",
             "nav_groups": groups,
             "staff_rail": staff_rail_groups(groups),

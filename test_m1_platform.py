@@ -67,7 +67,7 @@ def test_home_is_m1_not_profiling(client, m1db):
 def test_home_nav_is_m1_and_other_platforms_only(client, m1db):
     _login(client, m1db.admin_id, "admin")
     html = client.get("/m1").get_data(as_text=True)
-    assert "PY Family Institute" in html
+    assert "麦田 Family Institute" in html
     assert ">心有灵析<" in html
     assert "报告生成" not in html
     assert "学生档案" not in html
@@ -143,7 +143,7 @@ def test_non_m1_page_keeps_normal_brand(client, m1db):
     _login(client, m1db.admin_id, "admin")
     html = client.get("/students").get_data(as_text=True)
     assert "凭远教育" in html
-    assert "Y4 · 综合测评" in html
+    assert "麦田 Family Institute" in html
     assert "m1-platform" not in html
 
 

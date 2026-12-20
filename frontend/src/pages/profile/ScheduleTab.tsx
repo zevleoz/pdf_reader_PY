@@ -46,7 +46,7 @@ const SOURCE: Record<string, string> = {
   parent: "家长预约",
   partner: "合作平台预约",
   walk_in: "到店",
-  referral: "转介绍",
+  referral: "顾问预约",
   other: "其他",
 };
 
@@ -99,8 +99,7 @@ export default function ScheduleTab() {
       setCandidateState("ready");
       setCands(r.candidates);
       const current = r.candidates.find((c) => c.assigned);
-      const preferred = current || r.candidates.find((c) => c.is_default);
-      setChoice(preferred ? String(preferred.id) : "");
+      setChoice(current ? String(current.id) : "");
     } catch (e) {
       if (request !== candidateRequest.current) return;
       setCandidateState("error");

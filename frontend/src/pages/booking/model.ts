@@ -22,7 +22,7 @@ export type Week = {
   ok: boolean;
   start: string;
   capacity: number;
-  location: { id: number; name: string; updated_at: string | null };
+  location: { id: number; name: string; staffed?: boolean; updated_at: string | null };
   slots: Slot[];
 };
 export type StudentHit = { name: string; student_code: string; school: string; advisor_name: string };
@@ -33,6 +33,11 @@ export const TIMES = [
   "15:30", "16:00", "16:30", "17:00",
 ];
 export const WD = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+
+export function timeRange(time: string) {
+  const hour = Number(time.slice(0, 2)) + 2;
+  return time + "–" + String(hour).padStart(2, "0") + time.slice(2);
+}
 
 export const slotKey = (date: string, time: string) => date + "|" + time;
 

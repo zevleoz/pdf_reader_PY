@@ -115,6 +115,7 @@ function LimitedTable({ users, meId, busyIds, onM1, onM1Admin }: Pick<Props, "us
 export default function UserTable(props: Props) {
   const { users, limited, meId, busyIds, locations, onRole, onOffice, onAssessor, onScope, onDetail, onM1, onM1Admin, onToggleActive, onResetPassword, onEditAdvisor, onEditFeishu, onDelete } = props;
 
+  const teamScheduling = users.some(u => u.role === "L1" || u.role === "L2" || !!u.calendar_office_id);
   if (limited) {
     return <LimitedTable users={users} meId={meId} busyIds={busyIds} onM1={onM1} onM1Admin={onM1Admin} />;
   }
@@ -143,6 +144,7 @@ export default function UserTable(props: Props) {
           const busy = busyIds.has(user.id);
           const admin = user.role === "admin";
           const bookingOnly = user.role === "booking";
+          const calendarOnly = user.role === "L1" || user.role === "L2";
           const active = Boolean(user.is_active);
           const m1AdminEditable = user.role === "advisor" && user.m1_access === 1;
           const hiddenOffices = userOfficeIds(user).filter((id) => !locations.some((l) => l.id === id));
@@ -167,12 +169,14 @@ export default function UserTable(props: Props) {
               <TableCell>
                 <select
                   className={ROW_CONTROL_CLASS}
-                  value={user.role}
+                  value={user.institute_level ?? user.role}
                   disabled={busy}
                   aria-label={"角色：" + user.username}
                   onChange={(event) => onRole(user, event.target.value as Role)}
                 >
-                  <option value="admin">管理员</option>
+                  <option value="L1">L1</option>
+                  <option value="L2">L2</option>
+                  <option value="L3">L3</option>
                   <option value="advisor">顾问</option>
                   <option value="viewer">只读</option>
                   <option value="front">前台</option>
@@ -215,26 +219,26 @@ export default function UserTable(props: Props) {
                 </div>
               </TableCell>
               <TableCell>
-                <Check
+                {teamScheduling ? (user.institute_level || "—") : <Check
                   checked={user.is_assessor === 1}
-                  disabled={busy || bookingOnly || user.role === "front" || user.role === "viewer"}
+                  disabled={busy || calendarOnly || bookingOnly || user.role === "front" || user.role === "viewer"}
                   label="测评师"
                   ariaLabel={"测评师：" + user.username}
                   onChange={(checked) => onAssessor(user, checked)}
-                />
+                />}
               </TableCell>
-              <TableCell className="whitespace-nowrap">{user.advisor_name || "—"}</TableCell>
+              <TableCell className="whitespace-nowrap">{calendarOnly ? "仅排班" : user.advisor_name || "—"}</TableCell>
               <TableCell>
                 <select
                   className={ROW_CONTROL_CLASS}
                   value={user.student_scope || "all"}
-                  disabled={busy || admin || bookingOnly || user.role === "front"}
+                  disabled={busy || admin || calendarOnly || bookingOnly || user.role === "front"}
                   aria-label={"可见学生：" + user.username}
                   onChange={(event) => onScope(user, event.target.value)}
                 >
                   <option value="all">全部学生</option>
                   <option value="own">名下学生</option>
-                  {(bookingOnly || user.role === "front") && <option value="none">无档案范围</option>}
+                  {(calendarOnly || bookingOnly || user.role === "front") && <option value="none">无档案范围</option>}
                 </select>
                 {user.role === "front" ? <div className="mt-1 text-[11.5px] text-mute">仅当日预约交接</div> : null}
               </TableCell>
@@ -242,7 +246,7 @@ export default function UserTable(props: Props) {
                 <select
                   className={ROW_CONTROL_CLASS}
                   value={user.detail_level || "full"}
-                  disabled={busy || admin || bookingOnly}
+                  disabled={busy || admin || calendarOnly || bookingOnly}
                   aria-label={"可见内容：" + user.username}
                   onChange={(event) => onDetail(user, event.target.value)}
                 >
@@ -253,7 +257,7 @@ export default function UserTable(props: Props) {
               <TableCell>
                 <Check
                   checked={user.m1_access === 1}
-                  disabled={busy || admin || bookingOnly || user.role === "viewer"}
+                  disabled={busy || admin || calendarOnly || bookingOnly || user.role === "viewer"}
                   label="心有灵析"
                   ariaLabel={"心有灵析：" + user.username}
                   onChange={(checked) => onM1(user, checked)}

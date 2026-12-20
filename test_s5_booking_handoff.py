@@ -92,7 +92,7 @@ def test_staff_booking_source_and_account_handoff_idempotent(world):
     bid = r.get_json()["booking_id"]
 
     h = client.get(f"/api/booking/{bid}/handoff").get_json()["booking"]
-    assert h["source"] == "referral" and h["source_label"] == "转介绍"
+    assert h["source"] == "referral" and h["source_label"] == "顾问预约"
     assert h["requester_name"] == "王顾问"
     assert h["account"]["exists"] is False
 

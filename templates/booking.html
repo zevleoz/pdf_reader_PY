@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>{{ "修改预约" if edit else "预约 Y4 测评" }} · 凭远家庭研究院</title>
+  <title>{{ "修改预约" if edit else "预约 Y4 测评" }} · 麦田 Family Institute</title>
   <link rel="icon" href="/branding/logo_color.png" type="image/png" />
   <link rel="stylesheet" href="/static/client.css" />
   <link rel="stylesheet" href="/static/booking.css" />
@@ -21,7 +21,7 @@
         {% elif booking_returning %}
           <a href="/booking?mine=1">登录我的预约</a>
         {% else %}
-          <span aria-current="page">内部预约</span>
+          <span aria-current="page">麦田 Family Institute</span>
         {% endif %}
       </nav>
     </div>
@@ -278,7 +278,8 @@
       function loadSlots(k) {
         S.slots = null; timeBox.setAttribute('aria-busy', 'true'); renderTimes();
         var token = S.locId + '|' + k;
-        getJSON('/api/availability?date=' + encodeURIComponent(k) + '&loc=' + encodeURIComponent(S.locId)).then(function (r) {
+        var endpoint = edit ? '/api/bookings/staff/options' : '/api/availability';
+        getJSON(endpoint + '?date=' + encodeURIComponent(k) + '&loc=' + encodeURIComponent(S.locId) + (edit ? '&edit=' + edit.id : ''), !!edit).then(function (r) {
           if (S.locId + '|' + S.date !== token) { return; }
           timeBox.setAttribute('aria-busy', 'false');
           if (!r.ok) { S.slots = []; setError((r.data && r.data.error) || '加载失败，请重试'); }
@@ -339,19 +340,23 @@
         monthBox.innerHTML = cells;
       }
 
+      function timeRange(t) {
+        return t + '–' + String(Number(t.slice(0, 2)) + 2).padStart(2, '0') + t.slice(2);
+      }
+
       function renderTimes() {
         if (!S.date) { timeBox.innerHTML = '<p class="bk-none">' + (S.locId ? '请先选择日期。' : '请先选择办公室。') + '</p>'; return; }
         if (S.slots === null) { timeBox.innerHTML = '<p class="bk-none">加载中…</p>'; return; }
         if (!S.slots.some(function (slot) { return slot.is_available; })) { timeBox.innerHTML = '<p class="bk-empty">该日暂无可约时段，请选择其他日期。</p>'; return; }
         function button(s) {
-          var full = s.is_open && !s.is_available;
+          var full = staff && s.is_open && !s.is_available;
           var open = s.is_available;
-          var note = full ? '，已满' : (!s.is_open ? '，未开放' : '');
-          var stateClass = S.time === s.time_slot ? ' is-on' : full ? ' is-full' : (!s.is_open ? ' is-closed' : '');
+          var note = full ? '，已满' : (!s.is_available ? '，不可约' : '');
+          var stateClass = S.time === s.time_slot ? ' is-on' : full ? ' is-full' : (!s.is_available ? ' is-closed' : '');
           return '<button type="button" class="bk-tbtn' + stateClass + '" title="' + esc(note ? note.slice(1) : '可预约') + '" data-time="' + esc(s.time_slot) + '"' +
-            ' aria-label="' + esc(s.time_slot + note) + '"' +
+            ' aria-label="' + esc(timeRange(s.time_slot) + note) + '"' +
             ' aria-pressed="' + (S.time === s.time_slot ? 'true' : 'false') + '"' +
-            (open ? '' : ' disabled') + '>' + esc(s.time_slot) + '</button>';
+            (open ? '' : ' disabled') + '>' + esc(timeRange(s.time_slot)) + '</button>';
         }
         var morning = S.slots.filter(function (s) { return s.time_slot < '12:00'; });
         var afternoon = S.slots.filter(function (s) { return s.time_slot >= '12:00'; });
@@ -369,14 +374,14 @@
         var ticketLoc = document.getElementById('ticketLoc');
         var ticketTime = document.getElementById('ticketTime');
         ticketLoc.textContent = officeName() || '—';
-        ticketTime.textContent = S.time || '待选择';
+        ticketTime.textContent = S.time ? timeRange(S.time) : '待选择';
         if (S.date) {
           var ticketDate = parseKey(S.date);
           ticketDay.textContent = ticketDate.getDate();
           ticketMonth.textContent = (ticketDate.getMonth() + 1) + '月 · ' + WD[ticketDate.getDay()];
         } else { ticketDay.textContent = '—'; ticketMonth.textContent = '选择日期'; }
         if (S.date && S.time) {
-          summaryEl.innerHTML = '<b>' + esc(human(S.date)) + ' ' + esc(S.time) + '</b> · ' + esc(officeName());
+          summaryEl.innerHTML = '<b>' + esc(human(S.date)) + ' ' + esc(timeRange(S.time)) + '</b> · ' + esc(officeName());
         } else {
           summaryEl.textContent = S.locId ? '请选择预约时间' : '请先选择办公室';
         }
@@ -418,6 +423,9 @@
 
       function fillOffices() {
         campusBar.innerHTML = S.offices.map(function (o) {
+          if (o.can_book === false) {
+            return '<button type="button" class="bk-campus-opt" disabled><strong>' + esc(centerName(o.name)) + '</strong><small>暂无可约</small></button>';
+          }
           return '<button type="button" class="bk-campus-opt' + (o.id === S.locId ? ' is-on' : '') + '" data-location="' + o.id + '" aria-pressed="' + (o.id === S.locId ? 'true' : 'false') + '"><strong>' + esc(centerName(o.name)) + '</strong></button>';
         }).join('');
         if (S.invite) {
@@ -430,7 +438,7 @@
         var d = S.done;
         if (signupPrompt) signupPrompt.hidden = !registrationToken;
         document.getElementById('doneLoc').textContent = d.loc;
-        document.getElementById('receiptWhen').textContent = human(d.date) + ' · ' + d.time;
+        document.getElementById('receiptWhen').textContent = human(d.date) + ' · ' + timeRange(d.time);
         document.getElementById('doneName').textContent = d.name;
         document.getElementById('doneAdvisor').textContent = d.advisor;
         document.getElementById('doneAdvisorRow').hidden = !d.advisor;
@@ -499,6 +507,7 @@
           body.parent_phone = parentPhone;
           body.parent_name = parentName;
         }
+        if (params.get('family') === '1' && !staff && !S.invite) body.family_booking = true;
         var endpoint = '/api/booking/intake';
         var headers = { 'Content-Type': 'application/json' };
         var method = 'POST';
@@ -577,7 +586,7 @@
       document.getElementById('againBtn').addEventListener('click', backToForm);
       document.getElementById('copyBtn').addEventListener('click', function () {
         var d = S.done;
-        var info = [human(d.date), d.time, d.loc, d.name, d.advisor].filter(Boolean).join(' · ');
+        var info = [human(d.date), timeRange(d.time), d.loc, d.name, d.advisor].filter(Boolean).join(' · ');
         var btn = this;
         function copied() { btn.textContent = '已复制'; window.setTimeout(function () { btn.textContent = '复制预约信息'; }, 1800); }
         if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -638,13 +647,13 @@
       form.addEventListener('submit', onSubmit);
 
       var want = edit ? edit.loc : params.get('loc');
-      getJSON(staff ? '/api/bookings/staff/options' : '/api/locations', staff).then(function (r) {
+      getJSON(staff ? '/api/bookings/staff/options' : '/api/locations?bookable=1', staff).then(function (r) {
         S.offices = (r.ok && r.data.locations) || [];
         if (!S.offices.length) {
           formView.innerHTML = '<header class="bk-hero a-rise"><h1>预约 Y4 测评</h1><p>暂时无法预约，请稍后再试。</p></header>';
           return;
         }
-        var pre = want ? S.offices.filter(function (o) { return String(o.id) === String(want); })[0] : null;
+        var pre = want ? S.offices.filter(function (o) { return String(o.id) === String(want) && (S.invite || o.can_book !== false); })[0] : null;
         S.locId = pre ? pre.id : S.invite ? S.offices[0].id : null;
         if (pre && !S.invite) {
           S.date = edit ? edit.when.slice(0, 10) : params.get('date');

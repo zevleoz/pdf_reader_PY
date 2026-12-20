@@ -12,9 +12,10 @@ from __future__ import annotations
 import os
 import json
 import math
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 from hmac import compare_digest
+from itertools import combinations
 from pathlib import Path
 from typing import List, Optional, Dict, Any, Tuple
 
@@ -96,6 +97,7 @@ class Location(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     name = Column(String(100), nullable=False)
     assessor_label = Column(String(100), nullable=True)
+    staffed_calendar = Column(Boolean, nullable=False, default=False)
     active = Column(Integer, default=1)
     sort = Column(Integer, default=0)
     updated_at = Column(DateTime, default=datetime.utcnow)
@@ -170,7 +172,7 @@ class PartnerReservation(Base):
 
 
 class AssessorAvailability(Base):
-    """测评师自己维护的可约时段；无记录时沿用办公室开放状态。"""
+    """测评师自己维护的可约时段。启用团队排班后仅明确开放的时段可约。"""
     __tablename__ = "assessor_availability"
     id = Column(Integer, primary_key=True, autoincrement=True)
     assessor_id = Column(Integer, nullable=False, index=True)
@@ -301,6 +303,11 @@ class User(Base):
     m1_access = Column(Integer, nullable=True)
     # 心有灵析管理（仅 advisor 有意义；生效值见 effective_account_settings）
     m1_admin = Column(Integer, nullable=True)
+    institute_level = Column(String(2))
+    calendar_office_id = Column(Integer, nullable=True)
+    calendar_interval = Column(Integer, nullable=False, default=120)
+    calendar_days = Column(Integer, nullable=False, default=14)
+    calendar_revision = Column(Integer, nullable=False, default=0)
     # Task C：测评师身份与所属办公室（前台账号也用 office_id 限定接待范围）
     is_assessor = Column(Integer, nullable=False, default=0)
     office_id = Column(Integer, nullable=True)
@@ -643,13 +650,29 @@ def _ensure_ops_schema() -> None:
         ("parent_phone", "VARCHAR(50)"),
         ("understands_basic_chinese", "BOOLEAN"),
     ])
+    add_columns("locations", [("staffed_calendar", "BOOLEAN NOT NULL DEFAULT FALSE")])
     add_columns("users", [
+        ("institute_level", "VARCHAR(2)"),
+        ("calendar_office_id", "INTEGER"),
+        ("calendar_interval", "INTEGER NOT NULL DEFAULT 120"),
+        ("calendar_days", "INTEGER NOT NULL DEFAULT 14"),
+        ("calendar_revision", "INTEGER NOT NULL DEFAULT 0"),
         ("is_assessor", "INTEGER NOT NULL DEFAULT 0"),
         ("office_id", "INTEGER"),
         ("feishu_email", "VARCHAR(255)"),
         ("feishu_open_id", "VARCHAR(100)"),
     ])
     with engine.begin() as conn:
+        # Previously L2 was stored as an administrator with an L2 label.
+        # Do not grant broader office access when converting these accounts.
+        conn.execute(text("""INSERT INTO user_offices (user_id, office_id, is_default)
+                          SELECT u.id, l.id, 0 FROM users u CROSS JOIN locations l
+                          WHERE u.role='admin' AND u.institute_level='L2'
+                          AND u.office_id IS NULL AND l.active=1
+                          AND NOT EXISTS (SELECT 1 FROM user_offices o WHERE o.user_id=u.id)"""))
+        conn.execute(text("""UPDATE users SET role='L2', is_assessor=1, student_scope='none',
+                          detail_level='summary', m1_access=0, m1_admin=0
+                          WHERE role='admin' AND institute_level='L2'"""))
         conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ux_booking_invite ON bookings (invite_token)"))
         conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ux_booking_staff_request "
                           "ON bookings (created_by, staff_request_id)"))
@@ -1235,7 +1258,7 @@ def _lock_and_check_slot(sess: Session, location_id: Optional[int],
     _check_slot(sess, location_id, appt_time, capacity)
 
 
-def _check_slot(sess: Session, location_id: int, appt_time: datetime, capacity: int) -> None:
+def _check_slot(sess: Session, location_id: int, appt_time: datetime, capacity: int, *, exclude_id=None) -> None:
     d, ts = appt_time.date(), appt_time.strftime("%H:%M")
     av = sess.execute(select(Availability.is_available).where(
         Availability.date == d, Availability.time_slot == ts,
@@ -1244,8 +1267,9 @@ def _check_slot(sess: Session, location_id: int, appt_time: datetime, capacity: 
         raise SlotUnavailable("closed")
     booked = sess.execute(select(func.count(Booking.id)).where(
         Booking.location_id == location_id, Booking.status != "cancelled",
-        Booking.appointment_time == appt_time)).scalar() or 0
-    if (d, ts) in _unanimous_assessor_closures(sess, d, d, location_id):
+        Booking.id != exclude_id, Booking.appointment_time == appt_time)).scalar() or 0
+    capacity = _office_schedule(sess, location_id, d, d, capacity, exclude_id=exclude_id)[0][d.isoformat()].get(ts, 0)
+    if capacity <= 0:
         raise SlotUnavailable("closed")
     if booked >= capacity:
         raise SlotUnavailable("full", booked, capacity)
@@ -1667,7 +1691,7 @@ def manage_own_booking(booking_id: int, actor_id: int, now: datetime, *, office_
                 office = sess.get(Location, location_id)
                 if not office or not office.active or (office_ids is not None and location_id not in office_ids):
                     raise BookingChangeError("该办公室不可预约", 403)
-                _check_slot(sess, location_id, appointment, capacity)
+                _check_slot(sess, location_id, appointment, capacity, exclude_id=booking_id)
                 booking.location_id = location_id
                 booking.appointment_time = appointment
                 booking.assessor_id = None
@@ -1739,6 +1763,7 @@ def _location_dict(loc: "Location") -> Dict[str, Any]:
         "id": loc.id,
         "name": loc.name,
         "assessor_label": loc.assessor_label,
+        "staffed_calendar": bool(loc.staffed_calendar),
         "active": bool(loc.active),
         "updated_at": loc.updated_at.isoformat() if loc.updated_at else None,
     }
@@ -1768,6 +1793,64 @@ TIME_SLOTS = [
     "13:00", "13:30", "14:00", "14:30", "15:00",
     "15:30", "16:00", "16:30", "17:00",
 ]
+
+
+SESSION_DURATION = timedelta(hours=2)
+
+
+CALENDAR_INTERVALS = (30, 60, 90, 120)
+TEAM_ROLES = ("L1", "L2", "admin")
+
+
+def overlapping_blocks(when, interval=120):
+    # Half-open intervals allow the next meeting to start exactly at the end.
+    spacing = timedelta(minutes=interval)
+    return [slot for slot in TIME_SLOTS
+            if abs(datetime.fromisoformat(f"{when.date()}T{slot}") - when) < spacing]
+
+
+_BLOCKS = {minutes: {t: set(overlapping_blocks(datetime.fromisoformat("2000-01-01T" + t), minutes))
+                     for t in TIME_SLOTS} for minutes in CALENDAR_INTERVALS}
+# Office occupancy always lasts two hours, independent of personal spacing.
+_OVERLAPS = _BLOCKS[120]
+
+
+def _related_demand(demand, slot):
+    """Only overlapping chains share staff. Uncovered legacy bookings elsewhere
+    in the day must not prevent newly connected teams opening other hours.
+    """
+    related = Counter()
+    frontier = [slot]
+    while frontier:
+        for t in _OVERLAPS[frontier.pop()]:
+            if demand[t] and t not in related:
+                related[t] = demand[t]
+                frontier.append(t)
+    return related
+
+
+def _can_cover(demand, choices, intervals):
+    """Match pending bookings to staff without committing an assignment.
+
+    Reuse a person once their minimum start spacing has elapsed. Branch only over the staff needed per start.
+    """
+    jobs = sorted((s for s, n in demand.items() if n), key=lambda s: len(choices[s]) - demand[s])
+
+    def fit(index):
+        if index == len(jobs):
+            return True
+        slot = jobs[index]
+        used = {uid for other, team in planned.items() for uid in team
+                if other in _BLOCKS[intervals[uid]][slot]}
+        for team in combinations(choices[slot] - used, demand[slot]):
+            planned[slot] = team
+            if fit(index + 1):
+                return True
+            del planned[slot]
+        return False
+
+    planned = {}
+    return fit(0)
 
 
 def _loc_filter(model, location_id: Optional[int]):
@@ -2102,57 +2185,138 @@ def assessor_default_available(username: str) -> bool:
     return not opt_in or username.casefold() != opt_in
 
 
-def _authorized_assessor_defaults(sess: Session, location_id: int) -> Dict[int, bool]:
-    """该办公室的启用测评师及其默认可约状态。"""
-    try:
-        rows = sess.execute(
-            select(User.id, User.username)
-            .join(UserOffice, UserOffice.user_id == User.id)
-            .where(UserOffice.office_id == int(location_id),
-                   User.is_assessor == 1, User.is_active == 1,
-                   User.role.in_(("admin", "advisor")))
-            .order_by(User.display_name, User.id)).all()
-    except OperationalError:
-        sess.rollback()
-        return {}
-    return {int(uid): assessor_default_available(username) for uid, username in rows}
+def booking_today():
+    from zoneinfo import ZoneInfo
+    return datetime.now(ZoneInfo("Asia/Shanghai")).date()
 
 
-def _assessor_overrides(sess: Session, assessor_ids: List[int], location_id: int,
-                        start: date, end: date):
-    return sess.execute(select(AssessorAvailability.date, AssessorAvailability.time_slot,
-                               AssessorAvailability.assessor_id, AssessorAvailability.is_available).where(
-        AssessorAvailability.assessor_id.in_(assessor_ids),
-        AssessorAvailability.location_id == location_id,
-        AssessorAvailability.date.between(start, end)))
+def _activate_calendar(sess, office_id):
+    office = sess.get(Location, office_id)
+    if not office or not office.active:
+        raise ValueError("请选择启用的办公室")
+    # Once staffed, removing the last facilitator must never reopen every slot.
+    office.staffed_calendar = True
+    office.updated_at = datetime.utcnow()
 
 
-def _assessor_ids_available(sess: Session, location_id: int, appt: datetime) -> List[int]:
-    defaults = _authorized_assessor_defaults(sess, location_id)
-    if not defaults:
-        return []
-    day, slot = appt.date(), appt.strftime("%H:%M")
-    for _, time_slot, aid, available in _assessor_overrides(sess, list(defaults), location_id, day, day):
-        if time_slot == slot:
-            defaults[aid] = bool(available)
-    return [aid for aid, available in defaults.items() if available]
+def _clear_calendar(sess, uid):
+    sess.execute(delete(AssessorAvailability).where(
+        AssessorAvailability.assessor_id == uid, AssessorAvailability.date > booking_today()))
 
 
-def _unanimous_assessor_closures(sess: Session, start: date, end: date, location_id: int):
-    """Close an office slot when it has eligible teachers and none are available."""
-    defaults = _authorized_assessor_defaults(sess, location_id)
-    if not defaults:
-        return set()
-    base = sum(defaults.values())
-    changes = defaultdict(int)
-    for day, slot, assessor, available in _assessor_overrides(sess, list(defaults), location_id, start, end):
-        changes[day, slot] += bool(available) - defaults[assessor]
-    return {
-        (day, slot)
-        for day in (start + timedelta(days=i) for i in range((end - start).days + 1))
-        for slot in TIME_SLOTS
-        if base + changes.get((day, slot), 0) == 0
-    }
+def _team_scheduling(sess):
+    # Once team scheduling is enabled, an office without published availability
+    # must not fall back to the old four automatic seats.
+    return bool(sess.scalar(select(
+        select(Location.id).where(Location.staffed_calendar.is_(True)).exists()
+        | select(User.id).where(User.role.in_(("L1", "L2"))).exists())))
+
+
+def team_scheduling():
+    with Session(engine) as sess:
+        return _team_scheduling(sess)
+
+
+def _office_schedule(sess, location_id, start, end, hard_cap=SLOT_CAPACITY, *, exclude_id=None, roster=None):
+    """Return exact-start capacities, free staff and assignment candidates.
+
+    Callers subtract bookings at that start. Overlaps and pending bookings
+    at other starts are already accounted for in the remaining capacity.
+    """
+    staffed = _team_scheduling(sess)
+    today = booking_today()
+    authorized = select(UserOffice.user_id).where(UserOffice.office_id == location_id)
+    query = select(User.id, User.role, User.username, User.display_name, User.calendar_days,
+                   User.calendar_interval).where(User.is_assessor == 1, User.is_active == 1)
+    if staffed:
+        # An unrestricted administrator has no office links. Publishing must
+        # never create one or change their account's authorization scope.
+        member = (User.role.in_(("L1", "L2")) & (User.office_id == location_id)
+                  & User.id.in_(authorized))
+        admin = ((User.role == "admin") & (User.calendar_office_id == location_id)
+                 & (User.id.in_(authorized) | ~User.id.in_(select(UserOffice.user_id))))
+        query = query.where(member | admin)
+    else:
+        query = query.where(User.role.in_(("admin", "advisor")), User.id.in_(authorized))
+    people = sess.execute(query.order_by(User.display_name, User.id)).all()
+    intervals = {u.id: u.calendar_interval if staffed else 120 for u in people}
+    defaults = {u.id: not staffed and assessor_default_available(u.username) for u in people}
+    limits = {u.id: today + timedelta(days=u.calendar_days) for u in people}
+    overrides = {(r.date, r.time_slot, r.assessor_id): bool(r.is_available)
+                 for r in sess.scalars(select(AssessorAvailability).where(
+                     AssessorAvailability.location_id == location_id,
+                     AssessorAvailability.date.between(start, end)))}
+    busy = defaultdict(set)
+    booked, pending = defaultdict(Counter), defaultdict(Counter)
+    for when, uid, loc in sess.execute(select(
+            Booking.appointment_time, Booking.assessor_id, Booking.location_id).where(
+                Booking.id != exclude_id, Booking.status != "cancelled",
+                (Booking.location_id == location_id) | Booking.assessor_id.isnot(None),
+                Booking.appointment_time >= datetime.combine(start, datetime.min.time()),
+                Booking.appointment_time <= datetime.combine(end, datetime.max.time()))):
+        day, slot = when.date(), when.strftime("%H:%M")
+        if uid is not None:
+            for overlap in overlapping_blocks(when, intervals.get(uid, 120)):
+                busy[day, overlap].add(uid)
+        if loc == location_id and slot in _OVERLAPS:
+            booked[day][slot] += 1
+            if uid is None:
+                pending[day][slot] += 1
+
+    if roster is not None:
+        roster.update(staffed=staffed, intervals=intervals, people=[
+            {"id": u.id, "name": u.display_name or u.username, "interval": intervals[u.id],
+             "level": "L3" if u.role == "admin" else u.role} for u in people],
+            published={}, busy=busy, booked=booked, pending=pending)
+    capacities, free, eligible = {}, {}, {}
+    for offset in range((end - start).days + 1):
+        day = start + timedelta(days=offset)
+        daily = capacities[day.isoformat()] = {}
+        choices = {}
+        for slot in TIME_SLOTS:
+            key = day, slot
+            available = [u for u in people
+                         if (not staffed or today <= day <= limits[u.id])
+                         and overrides.get((day, slot, u.id), defaults[u.id])]
+            choices[slot] = {u.id for u in available} - busy[key]
+            free[key] = [{"id": u.id, "display_name": u.display_name or u.username}
+                         for u in available if u.id in choices[slot]]
+            eligible[key] = [u.id for u in available if u.id in choices[slot]]
+            if roster is not None:
+                roster["published"][key] = [u.id for u in available]
+            if not staffed:
+                daily[slot] = hard_cap if available or not people else 0
+        if not staffed:
+            continue
+
+        counts = booked[day]
+        for slot in TIME_SLOTS:
+            # Peak simultaneous office use may occur at a later start.
+            peak = max(sum(counts[t] for t in _OVERLAPS[at] if t <= at)
+                       for at in _OVERLAPS[slot] if at >= slot)
+            remaining = min(hard_cap - peak, len(choices[slot]) - pending[day][slot])
+            demand = _related_demand(pending[day], slot)
+            while remaining > 0 and demand:
+                proposed = demand.copy()
+                proposed[slot] += remaining
+                if _can_cover(proposed, choices, intervals):
+                    break
+                remaining -= 1
+            daily[slot] = counts[slot] + max(0, remaining)
+            if demand:
+                # An assignment must leave a feasible team for other bookings.
+                eligible[day, slot] = [
+                    uid for uid in choices[slot]
+                    if _can_cover(demand, {
+                        t: choices[t] - {uid} if t in _BLOCKS[intervals[uid]][slot] else choices[t]
+                        for t in demand}, intervals)]
+    return capacities, free, eligible
+
+
+def _assessor_ids_available(sess, location_id, appt, booking_id):
+    day = appt.date()
+    schedule = _office_schedule(sess, location_id, day, day, exclude_id=booking_id)
+    return schedule[2].get((day, appt.strftime("%H:%M")), [])
 
 
 def effective_slot_capacity(location_id: Optional[int], appt: datetime,
@@ -2160,41 +2324,30 @@ def effective_slot_capacity(location_id: Optional[int], appt: datetime,
     cap = int(hard_cap if hard_cap is not None else SLOT_CAPACITY)
     if location_id is None:
         return cap
-    day, slot = appt.date(), appt.strftime("%H:%M")
+    day = appt.date()
+    return slot_capacity_range(day, day, location_id, cap)[day.isoformat()].get(appt.strftime("%H:%M"), 0)
+
+
+def office_schedule(start, end, location_id, hard_cap=None, *, exclude_id=None):
     with Session(engine) as sess:
-        return 0 if (day, slot) in _unanimous_assessor_closures(sess, day, day, location_id) else cap
+        cap = hard_cap if hard_cap is not None else SLOT_CAPACITY
+        capacities, free, eligible = _office_schedule(sess, location_id, start, end, cap, exclude_id=exclude_id)
+        # Public capacity and names on the team calendar must agree. Keep
+        # unfiltered free staff internally for checking proposed plan edits.
+        for key, people in free.items():
+            allowed = set(eligible[key])
+            free[key] = [p for p in people if p["id"] in allowed]
+        return capacities, free
 
 
 def slot_capacity_range(start: date, end: date, location_id: int,
                         hard_cap: Optional[int] = None) -> Dict[str, Dict[str, int]]:
-    """Office capacity is independent of assigned assessors and unassigned bookings."""
-    cap = int(hard_cap if hard_cap is not None else SLOT_CAPACITY)
-    with Session(engine) as sess:
-        closed = _unanimous_assessor_closures(sess, start, end, location_id)
-    return {
-        day.isoformat(): {slot: 0 if (day, slot) in closed else cap for slot in TIME_SLOTS}
-        for day in (start + timedelta(days=i) for i in range((end - start).days + 1))
-    }
+    return office_schedule(start, end, location_id, hard_cap)[0]
 
 
 def get_slot_assessors(location_id: int, appt: datetime) -> List[Dict[str, Any]]:
-    """内部排班显示：该时段可承接且尚未在该时刻被占用的具名老师。"""
-    with Session(engine) as sess:
-        ids = _assessor_ids_available(sess, int(location_id), appt)
-        if not ids:
-            return []
-        busy = {int(r[0]) for r in sess.execute(select(Booking.assessor_id).where(
-            Booking.assessor_id.in_(ids),
-            Booking.status != "cancelled",
-            Booking.appointment_time == appt)).all()}
-        out = []
-        for uid, name, username in sess.execute(
-                select(User.id, User.display_name, User.username)
-                .where(User.id.in_(ids)).order_by(User.display_name, User.id)).all():
-            if int(uid) in busy:
-                continue
-            out.append({"id": int(uid), "display_name": name or username})
-        return out
+    day = appt.date()
+    return office_schedule(day, day, location_id)[1].get((day, appt.strftime("%H:%M")), [])
 
 
 def get_office_default_assessor(office_id: Optional[int]) -> Optional[int]:
@@ -2275,29 +2428,22 @@ def get_assessor_candidates(booking: Dict[str, Any]) -> List[Dict[str, Any]]:
     appt = datetime.fromisoformat(booking["appointment_time"])
     location_id = int(booking["location_id"] or 0)
     with Session(engine) as sess:
-        ids = _assessor_ids_available(sess, location_id, appt)
+        ids = _assessor_ids_available(sess, location_id, appt, booking["id"])
         users = sess.execute(select(User).where(User.id.in_(ids))).scalars().all()
         office = sess.get(Location, location_id)
         office_name = office.name if office else ""
         default_row = sess.get(OfficeDefaultAssessor, location_id)
         default_id = int(default_row.assessor_id) if default_row else None
-        busy = {r[0] for r in sess.execute(
-            select(Booking.assessor_id).where(
-                Booking.assessor_id.isnot(None),
-                Booking.status != "cancelled",
-                Booking.appointment_time == appt,
-                Booking.id != booking["id"])).all()}
         out = []
         for u in users:
             uid = int(u.id)
-            if uid in busy:
-                continue
             out.append({
                 "id": uid,
                 "display_name": u.display_name or u.username,
                 "username": u.username,
                 "office_id": location_id,
                 "office_name": office_name or "",
+                "level": "L3" if u.role == "admin" else u.role,
                 "assigned": uid == int(booking.get("assessor_id") or 0),
                 "is_default": uid == default_id,
             })
@@ -2306,40 +2452,39 @@ def get_assessor_candidates(booking: Dict[str, Any]) -> List[Dict[str, Any]]:
         return out
 
 
-def assign_booking_assessor(booking_id: int, assessor_id: int) -> None:
+def assign_booking_assessor(booking_id: int, assessor_id: int, *, expected=None,
+                            office_ids=None, require_l1=False) -> None:
     """原子分配测评师。校验办公室授权、可约、未撞单；失败抛 ValueError。"""
     with Session(engine) as sess:
         _lock_booking_location(sess, 0)
         booking = sess.get(Booking, int(booking_id))
         if not booking or booking.status == "cancelled":
             raise ValueError("预约不存在或已取消")
+        if office_ids and booking.location_id not in office_ids:
+            raise ValueError("无权管理该办公室")
+        if expected is not None:
+            if (booking.assessor_id is not None or booking.status not in ("pending", "confirmed")
+                    or (booking.location_id, booking.appointment_time.isoformat()) != expected):
+                raise ValueError("预约已有变更，请刷新待分配列表")
         user = sess.get(User, int(assessor_id))
         if not user or not int(user.is_active or 0) or not int(user.is_assessor or 0):
             raise ValueError("该账号不是可用测评师")
-        if user.role not in ("admin", "advisor"):
-            raise ValueError("该账号不是可用测评师")
+        if require_l1 and (user.role not in TEAM_ROLES or not _team_scheduling(sess)):
+            raise ValueError("请选择已发布排班的测评老师")
+        # The schedule checks both office authorization and personal spacing.
         location_id = int(booking.location_id or 0)
-        allowed = sess.execute(select(UserOffice.office_id).where(
-            UserOffice.user_id == int(assessor_id),
-            UserOffice.office_id == location_id)).first()
-        if not allowed:
-            raise ValueError("测评师不属于该办公室")
-        day, slot = booking.appointment_time.date(), booking.appointment_time.strftime("%H:%M")
-        row = sess.execute(select(AssessorAvailability.is_available).where(
-            AssessorAvailability.assessor_id == int(assessor_id),
-            AssessorAvailability.location_id == location_id,
-            AssessorAvailability.date == day,
-            AssessorAvailability.time_slot == slot)).first()
-        available = bool(row[0]) if row is not None else assessor_default_available(user.username)
-        if not available:
-            raise ValueError("该测评师此时间不可约")
-        conflict = sess.execute(select(Booking.id).where(
-            Booking.assessor_id == int(assessor_id),
-            Booking.status != "cancelled",
-            Booking.appointment_time == booking.appointment_time,
-            Booking.id != int(booking_id))).first()
-        if conflict:
+        if not sess.get(UserOffice, (user.id, location_id)) and not (
+                user.role == "admin" and not user.office_id
+                and not sess.scalar(select(UserOffice.user_id).where(UserOffice.user_id == user.id))):
+            raise ValueError("该测评师未获此办公室授权")
+        spacing = timedelta(minutes=user.calendar_interval if _team_scheduling(sess) else 120)
+        when = booking.appointment_time
+        if sess.scalar(select(Booking.id).where(
+                Booking.assessor_id == user.id, Booking.id != booking.id, Booking.status != "cancelled",
+                Booking.appointment_time > when - spacing, Booking.appointment_time < when + spacing)):
             raise ValueError("该测评师在此时间已有其他预约")
+        if assessor_id not in _assessor_ids_available(sess, location_id, booking.appointment_time, booking_id):
+            raise ValueError("该测评师此时间不可约")
         booking.assessor_id = int(assessor_id)
         booking.assigned_at = datetime.utcnow()
         try:
@@ -2370,8 +2515,9 @@ def list_assessor_availability(assessor_id: int, start: date, days: int = 14,
             record.setdefault(r.date.isoformat(), {})[r.time_slot] = bool(r.is_available)
         if location_id in (None, ""):
             return record
-        username = sess.scalar(select(User.username).where(User.id == int(assessor_id)))
-        default = assessor_default_available(username or "")
+        user = sess.get(User, int(assessor_id))
+        default = (user is not None and user.role != "L1" and not _team_scheduling(sess)
+                   and assessor_default_available(user.username))
         out: Dict[str, Dict[str, bool]] = {}
         for offset in range(days):
             d = start + timedelta(days=offset)
@@ -3756,11 +3902,13 @@ def get_dimension_balance() -> Dict[str, Any]:
 
 # ─── User CRUD（2.0 角色体系）──────────────────────────────────
 
-VALID_ROLES = ("admin", "advisor", "viewer", "front", "booking")
+VALID_ROLES = ("L1", "L2", "admin", "advisor", "viewer", "front", "booking")
 VALID_STUDENT_SCOPES = ("all", "own", "none")
 VALID_DETAIL_LEVELS = ("full", "summary")
 # 角色默认值：(student_scope, detail_level, m1_access)
 ROLE_ACCOUNT_DEFAULTS = {
+    "L2": ("none", "summary", 0),
+    "L1": ("none", "summary", 0),
     "admin": ("all", "full", 1),
     "advisor": ("own", "full", 1),
     "viewer": ("all", "summary", 0),
@@ -3786,7 +3934,7 @@ def effective_account_settings(role, student_scope=None, detail_level=None,
     m1_admin（心有灵析管理）：admin 恒为 1，viewer 恒为 0；advisor 取存储值，且仅在心有灵析打开时有效。
     """
     defaults = ROLE_ACCOUNT_DEFAULTS.get(role)
-    if defaults is None or role == "admin":
+    if defaults is None or role in ("admin", "L1", "L2"):
         scope, detail, m1 = defaults or _UNKNOWN_ROLE_ACCOUNT
         return {"student_scope": scope, "detail_level": detail, "m1_access": m1,
                 "m1_admin": 1 if role == "admin" else 0}
@@ -3837,7 +3985,7 @@ def _account_values_to_store(role, advisor_name, student_scope, detail_level,
     if role == "admin":
         scope, detail, m1 = ROLE_ACCOUNT_DEFAULTS["admin"]
         return {"student_scope": scope, "detail_level": detail, "m1_access": m1}
-    if role in ("front", "booking"):
+    if role in ("front", "booking", "L1", "L2"):
         return {"student_scope": "none", "detail_level": "summary", "m1_access": 0}
     if student_scope == "own" and not (advisor_name or "").strip():
         raise ValueError("名下学生范围需要绑定顾问姓名")
@@ -3982,6 +4130,9 @@ def _row_to_user_dict(u: "User") -> Dict[str, Any]:
         "id": u.id,
         "username": u.username,
         "role": u.role,
+        "institute_level": (u.institute_level or "L3") if u.role == "admin" else (u.role if u.role in ("L1", "L2") else None),
+        "calendar_days": u.calendar_days if u.role in TEAM_ROLES else None,
+        "calendar_office_id": u.calendar_office_id if u.role == "admin" else u.office_id,
         "advisor_name": u.advisor_name or "",
         "display_name": u.display_name or "",
         "feishu_email": u.feishu_email or "",
@@ -4034,6 +4185,9 @@ def create_user(username: str, password: str, role: str,
     from werkzeug.security import generate_password_hash
     username = (username or "").strip()
     role = (role or "").strip()
+    level = role if role in ("L2", "L3") else None
+    if level == "L3":
+        role = "admin"
     if not username:
         raise ValueError("username 不能为空")
     if role not in VALID_ROLES:
@@ -4067,9 +4221,20 @@ def create_user(username: str, password: str, role: str,
         authorized.insert(0, office)
     if role == "front" and not authorized:
         raise ValueError("前台账号需要绑定办公室")
-    if _flag01(is_assessor) and not authorized:
+    base_office = authorized[0] if authorized else None
+    if role in ("L1", "L2"):
+        is_assessor = 1
+    if role not in ("L1", "L2") and _flag01(is_assessor) and not authorized:
         raise ValueError("测评师需要绑定办公室")
     with Session(engine) as sess:
+        if role in ("L1", "L2"):
+            _lock_booking_location(sess, 0)
+            if not authorized:
+                authorized = list(sess.scalars(select(Location.id).where(Location.active == 1)))
+                if not authorized:
+                    raise ValueError("请先启用办公室")
+            else:
+                _activate_calendar(sess, authorized[0])
         if sess.execute(select(User).where(User.username == username)).first():
             raise ValueError(f"用户名已存在: {username}")
         stmt = insert(User).values(
@@ -4080,7 +4245,8 @@ def create_user(username: str, password: str, role: str,
             display_name=display_name or None,
             is_active=1,
             is_assessor=_flag01(is_assessor),
-            office_id=authorized[0] if authorized else None,
+            institute_level=level,
+            office_id=base_office,
             **account,
         )
         result = sess.execute(stmt)
@@ -4121,6 +4287,9 @@ def update_user(user_id: int, password: Optional[str] = None,
         from werkzeug.security import generate_password_hash
         values["password_hash"] = generate_password_hash(password)
     if role is not None:
+        values["institute_level"] = role if role in ("L2", "L3") else None
+        if values["institute_level"] == "L3":
+            role = "admin"
         if role not in VALID_ROLES:
             raise ValueError(f"role 必须是 {VALID_ROLES} 之一")
         values["role"] = role
@@ -4194,11 +4363,41 @@ def update_user(user_id: int, password: Optional[str] = None,
             authorized = [int(office_id)] if office_id != "" else []
         if authorized is not None:
             values["office_id"] = authorized[0] if authorized else None
+        if final_role in ("L1", "L2"):
+            values["is_assessor"] = 1
+            if current.role not in ("L1", "L2") or offices_touched:
+                if current.role == "admin":
+                    if not offices_touched and current.calendar_office_id:
+                        values["office_id"] = current.calendar_office_id
+                    values["calendar_office_id"] = None
+                elif current.role not in ("L1", "L2"):
+                    _clear_calendar(sess, user_id)
+                if authorized is None and not sess.scalar(select(UserOffice.user_id).where(UserOffice.user_id == user_id)):
+                    authorized = list(sess.scalars(select(Location.id).where(Location.active == 1)))
+                if authorized == []:
+                    raise ValueError("请至少选择一个办公室")
+                base = values.get("office_id", current.office_id)
+                if base:
+                    _activate_calendar(sess, base)
+                values["calendar_revision"] = current.calendar_revision + 1
+        elif current.role in ("L1", "L2") and final_role == "admin":
+            values["calendar_office_id"] = values.get("office_id", current.office_id)
+            values["is_assessor"] = 1
+            values["calendar_revision"] = current.calendar_revision + 1
+        elif current.role in TEAM_ROLES and final_role not in TEAM_ROLES:
+            if current.role != "admin" or current.calendar_office_id:
+                _clear_calendar(sess, user_id)
+                values.setdefault("is_assessor", 0)
+            values.update(calendar_office_id=None, calendar_interval=120)
+        elif final_role == "admin" and offices_touched:
+            values["calendar_revision"] = current.calendar_revision + 1
+            if authorized and current.calendar_office_id not in authorized:
+                values["calendar_office_id"] = None
         if final_role in ("front", "booking"):
             values["is_assessor"] = 0
             if values.get("office_id", current.office_id) in (None, ""):
                 raise ValueError("前台账号需要绑定办公室")
-        if int(values.get("is_assessor", current.is_assessor or 0)) \
+        if final_role not in TEAM_ROLES and int(values.get("is_assessor", current.is_assessor or 0)) \
                 and values.get("office_id", current.office_id) in (None, ""):
             raise ValueError("测评师需要绑定办公室")
         result = sess.execute(update(User).where(User.id == int(user_id)).values(**values))
@@ -4441,12 +4640,12 @@ def change_own_password(user_id: int, current: str, replacement: str) -> bool:
 
     with Session(engine) as sess:
         previous = sess.scalar(select(User.password_hash).where(
-            User.id == user_id, User.is_active == 1, User.role.in_(("admin", "advisor", "viewer"))))
+            User.id == user_id, User.is_active == 1, User.role.in_(("admin", "advisor", "viewer", "L1", "L2"))))
         if not previous or not check_password_hash(previous, current):
             return False
         changed = sess.execute(update(User).where(
             User.id == user_id, User.is_active == 1, User.password_hash == previous,
-            User.role.in_(("admin", "advisor", "viewer"))
+            User.role.in_(("admin", "advisor", "viewer", "L1", "L2"))
         ).values(password_hash=generate_password_hash(replacement))).rowcount
         sess.commit()
         return changed == 1

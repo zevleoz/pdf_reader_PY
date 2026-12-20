@@ -146,7 +146,7 @@ def api_users_update(user_id):
         return jsonify({"ok": False, "error": "用户不存在"}), 404
     before_offices = set(_db.list_user_office_ids(user_id))
     losing_admin = target.get('role') == 'admin' and (
-        kwargs.get('role') not in (None, 'admin') or kwargs.get('is_active') == 0)
+        kwargs.get('role') not in (None, 'admin', 'L3') or kwargs.get('is_active') == 0)
     if losing_admin and _db.count_users_by_role('admin') <= 1:
         return jsonify({"ok": False, "error": "至少保留一个启用的管理员"}), 400
     try:

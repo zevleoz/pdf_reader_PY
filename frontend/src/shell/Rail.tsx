@@ -163,7 +163,7 @@ export default function Rail() {
       </nav>
 
       <div className="mt-auto">
-        {boot.user.role !== "front" ? (
+        {boot.user.role !== "front" && boot.user.role !== "L1" ? (
           <Link to="/settings" className={rowClass("old", here === "/app/settings")}>
             <Settings size={16} className="shrink-0" aria-hidden />
             <span>个人设置</span>

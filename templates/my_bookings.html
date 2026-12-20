@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>我的预约 · 凭远家庭研究院</title>
+  <title>我的预约 · 麦田 Family Institute</title>
   <link rel="stylesheet" href="/static/client.css" />
   <link rel="stylesheet" href="/static/booking.css" />
 </head>
@@ -28,14 +28,14 @@
         <article class="bk-mine-row">
           <div><strong>{{ booking.student_name }}</strong><small>{{ statuses.get(booking.status, booking.status) }}</small></div>
           <div>
-            <time datetime="{{ booking.appointment_time.isoformat() }}+08:00">{{ booking.appointment_time.strftime("%m月%d日 %H:%M") }}</time>
+            <time datetime="{{ booking.appointment_time.isoformat() }}+08:00">{{ booking.appointment_time.strftime("%m月%d日 %H:%M") }}–{{ booking.ends_at.strftime("%H:%M") }}</time>
             <small>{{ booking.appointment_time.year }}年 · {{ booking.location_name or "未指定办公室" }}</small>
           </div>
           {% if booking.can_manage %}
             <div class="bk-mine-actions">
               <a class="btn-soft" href="/booking?edit={{ booking.id }}">修改预约</a>
               <button type="button" class="bk-mine-cancel" data-cancel="{{ booking.id }}"
-                      data-summary="{{ booking.student_name }} · {{ booking.appointment_time.strftime('%m月%d日 %H:%M') }}">取消预约</button>
+                      data-summary="{{ booking.student_name }} · {{ booking.appointment_time.strftime('%m月%d日 %H:%M') }}–{{ booking.ends_at.strftime('%H:%M') }}">取消预约</button>
             </div>
           {% endif %}
         </article>

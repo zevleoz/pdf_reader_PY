@@ -26,13 +26,13 @@ function initialForm(): FormState {
   return {
     username: "",
     password: "",
-    role: "viewer",
+    role: "L1",
     advisor_name: "",
     display_name: "",
     feishu_email: "",
     office_ids: [],
-    is_assessor: false,
-    ...ROLE_DEFAULTS.viewer,
+    is_assessor: true,
+    ...ROLE_DEFAULTS.L1,
   };
 }
 
@@ -45,7 +45,7 @@ function applyRole(form: FormState, role: Role): FormState {
     student_scope,
     detail_level: defaults.detail_level,
     m1_access: defaults.m1_access,
-    is_assessor: role === "front" ? false : form.is_assessor,
+    is_assessor: role === "L1" || role === "L2",
     advisor_name: form.advisor_name,
   };
 }
@@ -63,11 +63,12 @@ export default function UserCreateForm({
   const [error, setError] = React.useState("");
   const [notice, setNotice] = React.useState("");
 
-  const isAdmin = form.role === "admin";
+  const calendarOnly = form.role === "L1" || form.role === "L2";
+  const isAdmin = form.role === "L3";
   const isViewer = form.role === "viewer";
   const isFront = form.role === "front";
-  const showAdvisor = form.role === "admin" || form.role === "advisor";
-  const needsOffice = isFront || form.is_assessor;
+  const showAdvisor = isAdmin || form.role === "advisor";
+  const needsOffice = isFront || (!calendarOnly && form.is_assessor);
   // 停用的办公室不再作为新授权选项；已有账号的停用授权在上方列表中显示。
   const activeLocations = locations.filter((l) => l.active !== false);
   const primary = primaryFirst(form.office_ids, locations)[0];
@@ -95,7 +96,7 @@ export default function UserCreateForm({
       setError("请输入初始密码");
       return;
     }
-    const advisor_name = form.advisor_name.trim();
+    const advisor_name = showAdvisor ? form.advisor_name.trim() : "";
     if (form.student_scope === "own" && !advisor_name) {
       setError("名下学生范围需要绑定顾问姓名");
       return;
@@ -112,7 +113,7 @@ export default function UserCreateForm({
       role: form.role,
       advisor_name,
       display_name: form.display_name.trim(),
-      feishu_email: form.feishu_email.trim(),
+      feishu_email: calendarOnly ? "" : form.feishu_email.trim(),
       student_scope: form.student_scope,
       detail_level: form.detail_level,
       m1_access: form.m1_access ? 1 : 0,
@@ -125,14 +126,16 @@ export default function UserCreateForm({
       return;
     }
 
-    setNotice("已创建：" + username);
+    setNotice(calendarOnly
+      ? "已为 " + (form.display_name.trim() || username) + " 开通 " + form.role + " 账号 " + username + "。请私下交付初始密码，老师登录后可点右上角姓名修改密码。"
+      : "已创建账号 " + username);
     setForm((current) => ({ ...applyRole(current, current.role), username: "", password: "", advisor_name: "", display_name: "", feishu_email: "" }));
   }
 
   return (
     <section className="min-w-0 border-t-2 border-rule pt-[9px]" aria-labelledby="users-create-title">
       <h2 id="users-create-title" className="mb-2.5 text-sm font-bold">
-        新增用户
+        {calendarOnly ? "开通老师账号" : "新增用户"}
       </h2>
       <form className="space-y-3" onSubmit={(event) => void submit(event)}>
         <div className="grid gap-1.5">
@@ -169,13 +172,18 @@ export default function UserCreateForm({
             disabled={busy}
             onChange={(event) => changeRole(event.target.value as Role)}
           >
+            <option value="L1">L1</option>
+            <option value="L2">L2</option>
+            <option value="L3">L3</option>
             <option value="viewer">只读</option>
             <option value="advisor">顾问</option>
-            <option value="admin">管理员</option>
             <option value="front">前台</option>
           </select>
         </div>
 
+        {calendarOnly || isAdmin ? <p className="text-xs leading-relaxed text-mute">
+          {calendarOnly ? "L1 和 L2 仅管理自己的排班。不勾选办公室时，由本人从所有启用的办公室中选择。" : "L3 可管理账号、预约和报告，也可发布个人排班。"}
+        </p> : null}
         <div className="grid gap-1.5">
           <span className="text-sm font-medium leading-none">办公室{needsOffice ? "（至少一个）" : "（可选）"}</span>
           <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
@@ -202,11 +210,11 @@ export default function UserCreateForm({
             ))}
           </div>
           <p className="text-xs text-mute">
-            主办公室：{activeLocations.find((l) => l.id === primary)?.name || "未设置"}。研究院主办公室为上海，未授权上海时取先勾选的一间。其他授权办公室需单独排班。
+            {calendarOnly ? "创建首个 L1 或 L2 后，所有办公室按团队排班开放预约。没有排班的办公室暂无可约名额。" : <>主办公室：{activeLocations.find((l) => l.id === primary)?.name || "未设置"}。研究院主办公室为上海，未授权上海时取先勾选的一间。其他授权办公室需单独排班。</>}
           </p>
         </div>
 
-        <label className="flex items-center gap-2 text-sm">
+        {!calendarOnly && !isAdmin && !isFront && !isViewer && <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"
             className="h-4 w-4 accent-ink"
@@ -214,8 +222,8 @@ export default function UserCreateForm({
             disabled={busy || isFront}
             onChange={(event) => setForm((current) => ({ ...current, is_assessor: event.target.checked }))}
           />
-          <span>可接待 Y4（测评师）</span>
-        </label>
+          <span>旧版测评师权限（研究院排班适用于 L1、L2 和 L3）</span>
+        </label>}
 
         {showAdvisor ? (
           <div className="grid gap-1.5">
@@ -234,7 +242,7 @@ export default function UserCreateForm({
         ) : null}
 
         <div className="grid gap-1.5">
-          <Label htmlFor="nd">显示名（可选）</Label>
+          <Label htmlFor="nd">{calendarOnly ? "老师姓名（排班显示名）" : "显示名（可选）"}</Label>
           <Input
             id="nd"
             value={form.display_name}
@@ -245,7 +253,7 @@ export default function UserCreateForm({
           />
         </div>
 
-        <div className="grid gap-1.5">
+        {!calendarOnly && <div className="grid gap-1.5">
           <Label htmlFor="nf">飞书通讯录邮箱（可选）</Label>
           <Input
             id="nf"
@@ -255,8 +263,9 @@ export default function UserCreateForm({
             disabled={busy}
             onChange={(event) => setForm((current) => ({ ...current, feishu_email: event.target.value }))}
           />
-        </div>
+        </div>}
 
+        {!calendarOnly && <>
         <div className="grid gap-1.5">
           <Label htmlFor="nsc">可见学生</Label>
           <select
@@ -300,8 +309,9 @@ export default function UserCreateForm({
           </label>
         </div>
 
+        </>}
         <Button type="submit" className="w-full" disabled={busy}>
-          {busy ? "添加中…" : "添加"}
+          {busy ? "创建中…" : calendarOnly ? "开通老师账号" : "创建账号"}
         </Button>
 
         {error ? (
@@ -312,12 +322,13 @@ export default function UserCreateForm({
         {notice ? (
           <p role="status" className="text-sm text-s0">
             {notice}
+            <a href="/login" className="mt-2 block underline underline-offset-4">打开员工登录页</a>
           </p>
         ) : null}
 
-        <p className="text-xs leading-relaxed text-mute">
+        {!calendarOnly && <p className="text-xs leading-relaxed text-mute">
           完整：可看家长联系方式、问卷答案和分数、解读会纪要，可导出。概要：只看学生档案、Y4、问卷完成状态和 6AM。前台：仅当日预约与账号交接，无档案与报告入口。
-        </p>
+        </p>}
       </form>
     </section>
   );

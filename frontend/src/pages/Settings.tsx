@@ -141,13 +141,6 @@ function FeishuNotifications({ initiallyBound }: { initiallyBound: boolean }) {
 
 export default function Settings() {
   const [profileState, setProfileState] = React.useState<ProfileState>({ status: "loading" });
-  const [current, setCurrent] = React.useState("");
-  const [next, setNext] = React.useState("");
-  const [confirm, setConfirm] = React.useState("");
-  const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState("");
-  const [notice, setNotice] = React.useState("");
-
   React.useEffect(() => {
     let cancelled = false;
     getJSON<Profile>("/api/account")
@@ -167,44 +160,6 @@ export default function Settings() {
       cancelled = true;
     };
   }, []);
-
-  async function submit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (busy) return;
-    setError("");
-    setNotice("");
-    if (!current) {
-      setError("请输入当前密码");
-      return;
-    }
-    if (!next) {
-      setError("请输入新密码");
-      return;
-    }
-    if (next !== confirm) {
-      setError("两次输入的新密码不一致");
-      return;
-    }
-    setBusy(true);
-    try {
-      const data = await postJSON<{ ok: boolean; message?: string; error?: string }>(
-        "/api/account/password",
-        { current_password: current, new_password: next, confirm_password: confirm },
-      );
-      if (!data.ok) {
-        setError(data.error || "修改失败");
-        return;
-      }
-      setCurrent("");
-      setNext("");
-      setConfirm("");
-      setNotice(data.message || "密码已修改。");
-    } catch (err) {
-      setError(errorText(err, "修改失败"));
-    } finally {
-      setBusy(false);
-    }
-  }
 
   const profile = profileState.status === "ready" ? profileState.profile : null;
   const canBindFeishu = profile?.role === "admin" || profile?.role === "advisor";
@@ -252,68 +207,119 @@ export default function Settings() {
             <h2 id="settings-password-title" className="mb-2.5 text-sm font-bold">
               修改密码
             </h2>
-            <form className="space-y-3" onSubmit={(event) => void submit(event)}>
-              <div className="grid gap-1.5">
-                <Label htmlFor="set-current">当前密码</Label>
-                <Input
-                  id="set-current"
-                  type="password"
-                  value={current}
-                  autoComplete="current-password"
-                  placeholder="当前密码"
-                  disabled={busy}
-                  onChange={(event) => setCurrent(event.target.value)}
-                />
-              </div>
-
-              <div className="grid gap-1.5">
-                <Label htmlFor="set-new">新密码</Label>
-                <Input
-                  id="set-new"
-                  type="password"
-                  value={next}
-                  autoComplete="new-password"
-                  placeholder="新密码"
-                  disabled={busy}
-                  onChange={(event) => setNext(event.target.value)}
-                />
-              </div>
-
-              <div className="grid gap-1.5">
-                <Label htmlFor="set-confirm">确认新密码</Label>
-                <Input
-                  id="set-confirm"
-                  type="password"
-                  value={confirm}
-                  autoComplete="new-password"
-                  placeholder="再次输入新密码"
-                  disabled={busy}
-                  onChange={(event) => setConfirm(event.target.value)}
-                />
-              </div>
-
-              <Button type="submit" className="w-full" disabled={busy}>
-                {busy ? "正在更新…" : "更新密码"}
-              </Button>
-
-              {error ? (
-                <p role="status" className="text-sm text-attention">
-                  {error}
-                </p>
-              ) : null}
-              {notice ? (
-                <p role="status" className="text-sm text-s0">
-                  {notice}
-                </p>
-              ) : null}
-
-              <p className="text-xs leading-relaxed text-mute">
-                修改成功后当前登录状态保持有效，下次登录请使用新密码。密码只提交给服务端校验，不会保存在浏览器中。
-              </p>
-            </form>
+            <PasswordForm />
           </section>
         </>
       ) : null}
     </div>
+  );
+}
+
+export function PasswordForm() {
+  const [current, setCurrent] = React.useState("");
+  const [next, setNext] = React.useState("");
+  const [confirm, setConfirm] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState("");
+  const [notice, setNotice] = React.useState("");
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setError("");
+    setNotice("");
+    if (!current) {
+      setError("请输入当前密码");
+      return;
+    }
+    if (!next) {
+      setError("请输入新密码");
+      return;
+    }
+    if (next !== confirm) {
+      setError("两次输入的新密码不一致");
+      return;
+    }
+    setBusy(true);
+    try {
+      const data = await postJSON<{ ok: boolean; message?: string; error?: string }>(
+        "/api/account/password",
+        { current_password: current, new_password: next, confirm_password: confirm },
+      );
+      if (!data.ok) {
+        setError(data.error || "修改失败");
+        return;
+      }
+      setCurrent("");
+      setNext("");
+      setConfirm("");
+      setNotice(data.message || "密码已修改。");
+    } catch (err) {
+      setError(errorText(err, "修改失败"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="space-y-3" onSubmit={(event) => void submit(event)}>
+      <div className="grid gap-1.5">
+        <Label htmlFor="set-current">当前密码</Label>
+        <Input
+          id="set-current"
+          type="password"
+          value={current}
+          autoComplete="current-password"
+          placeholder="当前密码"
+          disabled={busy}
+          onChange={(event) => setCurrent(event.target.value)}
+        />
+      </div>
+
+      <div className="grid gap-1.5">
+        <Label htmlFor="set-new">新密码</Label>
+        <Input
+          id="set-new"
+          type="password"
+          value={next}
+          autoComplete="new-password"
+          placeholder="新密码"
+          disabled={busy}
+          onChange={(event) => setNext(event.target.value)}
+        />
+      </div>
+
+      <div className="grid gap-1.5">
+        <Label htmlFor="set-confirm">确认新密码</Label>
+        <Input
+          id="set-confirm"
+          type="password"
+          value={confirm}
+          autoComplete="new-password"
+          placeholder="再次输入新密码"
+          disabled={busy}
+          onChange={(event) => setConfirm(event.target.value)}
+        />
+      </div>
+
+      <Button type="submit" className="w-full" disabled={busy}>
+        {busy ? "正在更新…" : "更新密码"}
+      </Button>
+
+      {error ? (
+        <p role="status" className="text-sm text-attention">
+          {error}
+        </p>
+      ) : null}
+      {notice ? (
+        <p role="status" className="text-sm text-s0">
+          {notice}
+        </p>
+      ) : null}
+
+      <p className="text-xs leading-relaxed text-mute">
+        修改成功后当前登录状态保持有效，下次登录请使用新密码。
+      </p>
+    </form>
   );
 }

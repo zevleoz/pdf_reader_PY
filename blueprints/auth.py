@@ -32,18 +32,23 @@ def _platform_cards() -> list:
     from blueprints.m1 import M1_PARTS
 
     role = session.get("role")
+    if role in ("L1", "L2"):
+        return [{"key": "profiling", "title": "麦田 Family Institute", "desc": "My availability",
+                 "entry": "查看日历", "href": "/app/calendar", "blank": False}]
     if role == "booking":
         return [{"key": "booking", "title": "员工预约", "desc": "新建和管理本人预约",
                  "entry": "进入预约", "href": "/booking?mine=1", "blank": False}]
     if role == "front":
         href, desc, entry = "/app/handoff", "今日预约与交接", "进入前台交接"
+    elif role == "admin":
+        href, desc, entry = "/app/institute", "预约、团队排班与报告", "进入研究院"
     elif role == "viewer":
         href, desc, entry = "/app/students", "学生档案与预约记录", "进入学生档案"
     else:
         href, desc, entry = "/app/workbench", "工作台、预约与学生档案", "进入研究院工作台"
     cards = [{
         "key": "profiling",
-        "title": "PY Family Institute",
+        "title": "麦田 Family Institute",
         "desc": desc,
         "entry": entry,
         "href": href,
@@ -118,6 +123,7 @@ def start_staff_session(user):
     session.clear()
     session['user_id'] = user['id']
     session['role'] = user['role']
+    session['institute_level'] = user.get('institute_level')
     session['advisor_name'] = user.get('advisor_name') or ''
     session['display_name'] = user.get('display_name') or user['username']
     session['student_scope'] = user['student_scope']
@@ -155,7 +161,7 @@ def _csrf_required(view):
 
 def _is_internal_staff() -> bool:
     """个人设置只给内部老师与管理员；前台只处理预约交接。"""
-    return session.get("role") in ("admin", "advisor", "viewer")
+    return session.get("role") in ("admin", "advisor", "viewer", "L1", "L2")
 
 
 @bp.route("/api/account")
@@ -172,7 +178,7 @@ def api_account_profile():
         "username": user["username"],
         "display_name": user.get("display_name") or user["username"],
         "role": user["role"],
-        "role_label": app_utils.ROLE_LABELS.get(user["role"], user["role"]),
+        "role_label": app_utils.role_label(user["role"]),
         "feishu_bound": bool(user.get("feishu_open_id")),
     })
 

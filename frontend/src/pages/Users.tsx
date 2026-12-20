@@ -67,6 +67,7 @@ export default function Users() {
   const [identityReload, setIdentityReload] = React.useState(0);
   const [listState, setListState] = React.useState<ListState>({ status: "loading" });
   const [notice, setNotice] = React.useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [showAll, setShowAll] = React.useState(false);
   const [creating, setCreating] = React.useState(false);
   const [busyIds, setBusyIds] = React.useState<Set<number>>(new Set());
   const [locations, setLocations] = React.useState<{ id: number; name: string; active?: boolean }[]>([]);
@@ -169,6 +170,7 @@ export default function Users() {
     try {
       const data = await postJSON<{ ok: boolean; error?: string; warning?: string }>("/api/users", payload);
       if (!data.ok) return data.error || "创建失败";
+      setShowAll(!["L1", "L2", "L3"].includes(payload.role));
       setNotice(data.warning ? { kind: "error", text: data.warning } : null);
       await loadList();
       return null;
@@ -332,7 +334,7 @@ export default function Users() {
   let sub = "正在载入…";
   if (identity.status === "ready") {
     if (listState.status === "ready") {
-      sub = listState.data.limited ? "开关顾问账号的心有灵析权限。" : "创建账号、分配角色与绑定顾问。仅管理员可见。";
+      sub = listState.data.limited ? "开关顾问账号的心有灵析权限。" : "每位老师使用独立账号。L1 和 L2 登录后直接进入 My availability。";
     } else if (listState.status === "denied") {
       sub = "无权访问。";
     } else if (listState.status === "error") {
@@ -348,7 +350,7 @@ export default function Users() {
 
   return (
     <div>
-      <PageHeader title="用户管理" sub={sub} />
+      <PageHeader title="账号管理" sub={sub} />
 
       {identity.status === "loading" ? <LoadingPanel /> : null}
 
@@ -410,6 +412,12 @@ export default function Users() {
               <h2 id="users-list-title" className="text-sm font-bold">
                 用户列表
               </h2>
+              {!listState.data.limited && <div className="flex gap-1 bg-sunk p-1">
+                {[false, true].map(all => <button key={String(all)} onClick={() => setShowAll(all)}
+                  aria-pressed={showAll === all} className="px-2 py-1 text-xs aria-pressed:bg-background aria-pressed:font-bold">
+                  {all ? "全部账号与权限" : "研究院成员"}
+                </button>)}
+              </div>}
               <div className="ml-auto">
                 <Button variant="outline" size="sm" onClick={() => void loadList()}>
                   <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -430,6 +438,36 @@ export default function Users() {
 
             {listState.data.users.length === 0 ? (
               <StatePanel title="暂无用户" />
+            ) : !listState.data.limited && !showAll ? (
+              <div className="divide-y border-t">
+                {listState.data.users.filter(u => u.institute_level).map(user => {
+                  const self = identity.me.user_id === user.id;
+                  const disabled = busyIds.has(user.id);
+                  const base = locations.find(l => l.id === user.calendar_office_id);
+                  return <div key={user.id} className="flex flex-wrap items-center gap-3 py-4 text-sm">
+                    <div className="min-w-28 flex-1 break-all">
+                      <b>{user.display_name || user.username}</b>
+                      {!user.is_active && <span className="ml-2 text-xs text-attention">已停用</span>}
+                      {user.display_name && <p className="mt-1 text-xs text-mute">{user.username}</p>}
+                    </div>
+                    <div className="min-w-24 text-xs text-mute">
+                      {user.role==="admin" && "管理员 · "}{base?.name || "待选办公室"}<p className="mt-1">提前 {user.calendar_days} 天</p>
+                    </div>
+                    <select className="h-9 border bg-background px-2" value={user.institute_level ?? ""}
+                      aria-label={"角色：" + user.username} disabled={disabled}
+                      onChange={e => changeRole(user, e.target.value as Role)}>
+                      {["L1", "L2", "L3"].map(level => <option key={level}>{level}</option>)}
+                    </select>
+                    <div className="flex items-center gap-2">
+                      <Button size="sm" variant="outline" disabled={disabled}
+                        onClick={() => openDialog({ kind: "password", user })}>重置密码</Button>
+                      <Button size="sm" variant="ghost" disabled={self || disabled} onClick={() => toggleActive(user)}>
+                        {user.is_active ? "停用" : "启用"}
+                      </Button>
+                    </div>
+                  </div>;
+                })}
+              </div>
             ) : (
               <UserTable
                 users={listState.data.users}
