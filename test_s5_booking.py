@@ -380,7 +380,9 @@ def test_route_returns_409_when_precheck_is_bypassed(app, monkeypatch):
 def test_early_decision_booking(app, world, monkeypatch):
     monkeypatch.setattr(tools_bp.feishu_notify, "notify_booking", lambda *args: None)
     client = app.test_client()
-    assert b'/booking/early-decision' in client.get('/christmas/y4').data
+    letter = client.get('/christmas/y4').get_data(as_text=True)
+    assert '直接联系你的顾问老师' in letter and '凭远家庭研究院' in letter
+    assert '/booking/early-decision' not in letter
     page = client.get('/booking/early-decision').get_data(as_text=True)
     assert '录取大学' in page and '单亲家庭' not in page
     for filename in ('scene.js', 'style.css', 'booking.css', 'booking.js'):

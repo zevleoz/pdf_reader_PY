@@ -32,15 +32,32 @@
 <use href="#tree" stroke="#ffe5a1" y="1.4"/><use href="#tree" stroke="#884919"/>
 </svg></span>
 <span class="hint">轻触拆信</span></button></section>
-<main hidden><article class="paper">
+<main hidden><article class="paper letter">
 <div class="kicker">凭远圣诞福利 · Y4 测评邀请</div>
-<h2 tabindex="-1">恭喜你，早申录取了！</h2>
-<p>忙碌的申请季终于告一段落，期待已久的大学生活也越来越近了。</p>
-<p>这个圣诞节，凭远想送你一份特别的礼物——<strong>一次 Y4 测评。</strong></p>
-<p>从心力、精力、学习力和生涯力四个维度，了解自己的优势，发现容易忽略的潜在挑战。你也可以借此看看自己在什么样的环境下表现得最好，什么样的学习和工作方式更适合自己。</p>
-<p>无论是适应大学里的独立生活、找到适合自己的学习节奏，还是探索未来的职业方向，多了解自己一点，或许就能少走一些弯路。</p>
-<div class="sign">圣诞快乐，<br>麦田家庭研究院</div>
-<a class="cta" href="/booking/early-decision">预约我的 Y4 测评　→</a>
+<h2 tabindex="-1">恭喜你，被梦校录取啦！</h2>
+<p>终于等到了这封期待已久的录取信！一路陪你走到今天，我们真的很为你高兴。</p>
+<p>过去几个月，我们一起花了不少心思，琢磨着如何让大学更好地了解你。</p>
+<p class="turn">这一次，我们想陪你更好地了解自己。</p>
+<p>这个圣诞节，凭远想送你一份特别的礼物——<strong>Y4（Wise）青少年测评</strong>。</p>
+<p>这是凭远与中国科学院心理研究所合作开展的项目。通过心力、精力、学习力和生涯力四个维度的测评，你可以更全面地了解自己的优势，也发现一些平时容易忽略的潜在挑战。</p>
+<p>比如，你有没有想过……</p>
+<ul>
+<li>有些事情明明自己很擅长，为什么做起来却格外消耗精力？</li>
+<li>当学习和生活的时间都由自己支配，怎样的节奏最适合自己？</li>
+<li>未来选择职业时，除了兴趣和擅长的领域，什么样的工作环境和工作方式会让自己如鱼得水？</li>
+</ul>
+<p>即将开启的大学生活，意味着更多的自由，也意味着更多需要自己做的选择。多了解自己一点，或许就能少走一些弯路。</p>
+<p>在凭远，我们一直相信，教育是一件长远的事。即使大学申请已经告一段落，我们依然希望，能在你接下来的人生旅程中，提供一些实实在在的帮助。</p>
+<h3>关于这份礼物</h3>
+<dl>
+<dt>地点</dt><dd>凭远在各个城市的办公室均可，就近选择即可。</dd>
+<dt>时间</dt><dd>测评约需 2 小时，在测评师的现场指导下完成。</dd>
+<dt>解读</dt><dd>测评结束后，测评师会当场为你提供个性化解读，你也可以带着自己关心的问题来聊一聊。</dd>
+<dt>预约</dt><dd>直接联系你的顾问老师，约一个方便的时间就好。</dd>
+</dl>
+<p>再次恭喜你，也祝你圣诞快乐！</p>
+<p>期待下一次见面，听你聊聊申请季以外的生活。</p>
+<div class="sign">凭远家庭研究院</div>
 <button class="back">重新拆信</button>
 </article></main>
 <script src="/christmas/assets/scene.js"></script>
@@ -57,7 +74,7 @@ openBtn.onclick=()=>{
  else setTimeout(()=>showLetter(true),1530)
 }
 document.querySelector('.back').onclick=()=>{
- main.hidden=true;cover.hidden=false;cover.removeAttribute("style");cover.classList.remove('go');openBtn.focus()
+ main.hidden=true;cover.hidden=false;window.scrollTo(0,0);cover.removeAttribute("style");cover.classList.remove('go');openBtn.focus()
  if(location.hash)history.replaceState(null,'',location.pathname)
 }
 if(location.hash==='#letter')showLetter(false)

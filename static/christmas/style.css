@@ -60,3 +60,18 @@ input{accent-color:var(--red);margin:0}
 h2:focus{outline:none}
 @keyframes vanish{to{opacity:0}}
 .sign{line-height:1.6;margin:16px 0}
+
+.letter{width:min(100%,640px);font-size:16px;line-height:1.9}
+.letter p{font-size:inherit}
+.letter h2{font-size:clamp(20px,6.3vw,34px);letter-spacing:.01em}
+.letter .turn,.letter h3{font:600 1.2em/1.65 var(--serif);color:var(--red);margin:1.3em 0 .7em;text-wrap:pretty}
+.letter ul{list-style:none;padding:0;margin:0 0 24px}
+.letter li{position:relative;padding-left:1.5em;margin:12px 0}
+.letter li:before{content:"✦";position:absolute;left:0;color:#a37a37}
+.letter h3{border-top:1px solid #d9c9aa;padding-top:1em}
+.letter dl{display:grid;grid-template-columns:auto 1fr;gap:12px 18px;margin:12px 0 26px;padding-bottom:24px;border-bottom:1px solid #d9c9aa}
+.letter dt{color:var(--red);font-weight:600}
+.letter dd{margin:0}
+.letter .sign{margin:26px 0 32px}
+.reveal{transform-origin:50% 45svh}
+@media(max-width:540px){.letter{font-size:15.5px}.letter .turn{font-size:1.04em;text-wrap:balance}}
