@@ -382,7 +382,7 @@ def test_early_decision_booking(app, world, monkeypatch):
     client = app.test_client()
     letter = client.get('/christmas/y4').get_data(as_text=True)
     assert '直接联系你的顾问老师' in letter and '凭远家庭研究院' in letter
-    assert '/booking/early-decision' not in letter
+    assert 'class="cta" href="/booking/early-decision"' in letter
     page = client.get('/booking/early-decision').get_data(as_text=True)
     assert '录取大学' in page and '单亲家庭' not in page
     for filename in ('scene.js', 'style.css', 'booking.css', 'booking.js'):
