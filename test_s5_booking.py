@@ -381,7 +381,11 @@ def test_early_decision_booking(app, world, monkeypatch):
     monkeypatch.setattr(tools_bp.feishu_notify, "notify_booking", lambda *args: None)
     client = app.test_client()
     letter = client.get('/christmas/y4').get_data(as_text=True)
-    assert '直接联系你的顾问老师' in letter and '凭远家庭研究院' in letter
+    assert '终于等到了这封期待已久的录取信！' in letter
+    assert '有些事情明明自己很擅长，为什么做起来却格外消耗精力？' in letter
+    assert '在线选择时间' in letter and '直接联系你的顾问老师' not in letter
+    assert letter.count('href="/booking/early-decision"') == 2
+    assert '凭远家庭研究院' in letter
     assert 'class="cta" href="/booking/early-decision"' in letter
     page = client.get('/booking/early-decision').get_data(as_text=True)
     assert '录取大学' in page and '单亲家庭' not in page
