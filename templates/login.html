@@ -74,65 +74,6 @@
     </section>
   </div>
 
-  <script>
-    function showError(text) {
-      var el = document.getElementById('err');
-      el.textContent = text;
-      el.hidden = !text;
-    }
-
-    // 只跟随同源站内相对路径的 ?next=，其余一律回选择平台（防开放重定向）。
-    // 反斜杠与控制字符必须拒绝：浏览器会把 "/\evil.example" 规范化为 "//evil.example"。
-    function safeNext(raw) {
-      if (!raw || raw.charAt(0) !== '/' || raw.charAt(1) === '/') return '/platforms';
-      if (/[\\\u0000-\u001f\u007f]/.test(raw)) return '/platforms';
-      try {
-        var target = new URL(raw, window.location.origin);
-        if (target.origin !== window.location.origin) return '/platforms';
-        return target.pathname + target.search + target.hash;
-      } catch (e) {
-        return '/platforms';
-      }
-    }
-
-    async function doLogin() {
-      var username = document.getElementById('user').value.trim();
-      var pwd = document.getElementById('pwd').value;
-      var btn = document.getElementById('submitBtn');
-      showError('');
-      if (!username) { showError('请输入账号'); return; }
-      if (!pwd) { showError('请输入密码'); return; }
-
-      btn.disabled = true;
-      var originalText = btn.textContent;
-      btn.textContent = '登录中…';
-      try {
-        var resp = await fetch('/api/admin/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'same-origin',
-          body: JSON.stringify({ username: username, password: pwd })
-        });
-        var data = {};
-        try { data = await resp.json(); } catch (e) { data = {}; }
-
-        if (resp.ok && data.ok) {
-          var next = new URLSearchParams(window.location.search).get('next');
-          window.location.href = ["L1", "L2"].includes(data.role) ? "/app/calendar" : safeNext(next);
-          return;
-        }
-        if (resp.status === 429) {
-          showError(data.error || '尝试次数过多，请稍后再试');
-        } else {
-          showError(data.error || '登录失败');
-        }
-      } catch (e) {
-        showError('网络错误，请检查网络后重试');
-      } finally {
-        btn.disabled = false;
-        btn.textContent = originalText;
-      }
-    }
-  </script>
+  {% include "_password_login.html" %}
 </body>
 </html>

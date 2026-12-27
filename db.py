@@ -295,6 +295,8 @@ class User(Base):
     # 飞书通知绑定：feishu_email 供后台展示，feishu_open_id 为实际投递地址
     feishu_email = Column(String(255), nullable=True)
     feishu_open_id = Column(String(100), nullable=True)
+    # Distinct from notification routing, which is never proof of identity.
+    feishu_login_subject = Column(String(64), nullable=True)
     is_active = Column(Integer, nullable=False, default=1)
     created_at = Column(DateTime, default=datetime.utcnow)
     # 账号可见范围（管理员设置）；空值/NULL 表示使用角色默认值，见 effective_account_settings
@@ -311,6 +313,16 @@ class User(Base):
     # Task C：测评师身份与所属办公室（前台账号也用 office_id 限定接待范围）
     is_assessor = Column(Integer, nullable=False, default=0)
     office_id = Column(Integer, nullable=True)
+
+
+class FeishuEnrollment(Base):
+    """Short-lived, single-use proof for an unlinked staff login."""
+    __tablename__ = "feishu_enrollments"
+
+    digest = Column(String(64), primary_key=True)
+    open_id = Column(String(100), nullable=False)
+    display_name = Column(String(100), nullable=False)
+    expires_at = Column(DateTime, nullable=False, index=True)
 
 
 class FeishuBindingChallenge(Base):
@@ -652,6 +664,7 @@ def _ensure_ops_schema() -> None:
     ])
     add_columns("locations", [("staffed_calendar", "BOOLEAN NOT NULL DEFAULT FALSE")])
     add_columns("users", [
+        ("feishu_login_subject", "VARCHAR(64)"),
         ("institute_level", "VARCHAR(2)"),
         ("calendar_office_id", "INTEGER"),
         ("calendar_interval", "INTEGER NOT NULL DEFAULT 120"),
@@ -663,6 +676,8 @@ def _ensure_ops_schema() -> None:
         ("feishu_open_id", "VARCHAR(100)"),
     ])
     with engine.begin() as conn:
+        conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ux_feishu_login_subject "
+                          "ON users (feishu_login_subject) WHERE feishu_login_subject IS NOT NULL"))
         # Previously L2 was stored as an administrator with an L2 label.
         # Do not grant broader office access when converting these accounts.
         conn.execute(text("""INSERT INTO user_offices (user_id, office_id, is_default)
@@ -4135,6 +4150,8 @@ def _row_to_user_dict(u: "User") -> Dict[str, Any]:
         "calendar_office_id": u.calendar_office_id if u.role == "admin" else u.office_id,
         "advisor_name": u.advisor_name or "",
         "display_name": u.display_name or "",
+        "feishu_login": bool(u.feishu_login_subject),
+        "feishu_only": u.password_hash == "!",
         "feishu_email": u.feishu_email or "",
         "feishu_open_id": u.feishu_open_id or "",
         "is_active": int(u.is_active or 0),
@@ -4180,7 +4197,8 @@ def create_user(username: str, password: str, role: str,
                 student_scope: Optional[str] = None, detail_level: Optional[str] = None,
                 m1_access: Any = None, m1_admin: Any = None,
                 is_assessor: Any = 0, office_id: Optional[int] = None,
-                office_ids: Optional[List[int]] = None) -> int:
+                office_ids: Optional[List[int]] = None, *,
+                _login_subject: Optional[str] = None) -> int:
     """创建用户，返回 id。role 必须是 VALID_ROLES 之一，username 唯一。"""
     from werkzeug.security import generate_password_hash
     username = (username or "").strip()
@@ -4192,7 +4210,10 @@ def create_user(username: str, password: str, role: str,
         raise ValueError("username 不能为空")
     if role not in VALID_ROLES:
         raise ValueError(f"role 必须是 {VALID_ROLES} 之一")
-    if not password:
+    if _login_subject is not None:
+        if not _login_subject or role != "L1" or password:
+            raise ValueError("飞书自动开户只能创建 L1")
+    elif not password:
         raise ValueError("password 不能为空")
     student_scope, detail_level, m1_access = _clean_account_settings(
         student_scope, detail_level, m1_access)
@@ -4239,7 +4260,8 @@ def create_user(username: str, password: str, role: str,
             raise ValueError(f"用户名已存在: {username}")
         stmt = insert(User).values(
             username=username,
-            password_hash=generate_password_hash(password),
+            password_hash="!" if _login_subject else generate_password_hash(password),
+            feishu_login_subject=_login_subject,
             role=role,
             advisor_name=advisor_name or None,
             display_name=display_name or None,
@@ -4346,6 +4368,8 @@ def update_user(user_id: int, password: Optional[str] = None,
         if not current:
             return False
         final_role = role if role is not None else current.role
+        if current.password_hash == "!" and (password or final_role not in TEAM_ROLES):
+            raise ValueError("群内自动开通的账号仅支持飞书登录和 L1、L2、L3 角色")
         authorized: Optional[List[int]] = None
         if office_ids is not None:
             authorized = []
@@ -4622,6 +4646,8 @@ def delete_user(user_id: int) -> bool:
     if has_unfinished_bookings(uid):
         raise ValueError("该账号还有未完成的预约，请先在预约管理中改派后再删除")
     with Session(engine) as sess:
+        if sess.scalar(select(User.feishu_login_subject).where(User.id == uid)):
+            raise ValueError("飞书登录账号请使用停用，避免下次登录重新开户")
         sess.execute(delete(UserOffice).where(UserOffice.user_id == uid))
         sess.execute(delete(AssessorOfficeSetting).where(
             AssessorOfficeSetting.assessor_id == uid))
@@ -4658,7 +4684,7 @@ def verify_user(username: str, password: str) -> Optional[Dict[str, Any]]:
     """
     from werkzeug.security import check_password_hash
     user = get_user_by_username(username)
-    if not user or not user.get("is_active"):
+    if not user or not user.get("is_active") or user.get("feishu_only"):
         return None
     if not check_password_hash(user.get("password_hash") or "", password or ""):
         return None

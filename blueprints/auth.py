@@ -4,6 +4,9 @@ from __future__ import annotations
 import os
 import re
 import secrets
+import time
+from flask import make_response
+from werkzeug.security import check_password_hash
 from functools import wraps
 from hmac import compare_digest, digest
 
@@ -14,13 +17,149 @@ import booking_signup
 import db as _db
 import app_utils
 import feishu_notify
+import feishu_login as sso
 
 bp = Blueprint("auth", __name__)
 
 
 @bp.route("/login")
 def login_page():
-    return render_template("login.html")
+    cfg = _login_config()
+    if not cfg:
+        return _private(make_response(render_template("login.html")))
+    _cancel_enrollment(cfg)
+    reason = request.args.get("feishu")
+    mode = request.args.get("mode")
+    if reason in ("link", "credentials"):
+        mode = "link"
+    return _private(make_response(render_template(
+        "feishu_login.html", mode=mode if mode in ("link", "password") else "login",
+        feishu_error=LOGIN_MESSAGES.get(reason), next_path=request.args.get("next"))))
+
+
+LOGIN_MESSAGES = {
+    "signed_in": "当前浏览器已登录员工账号。请先绑定原账号，或退出后再切换身份。",
+    "scope": "请联系管理员，确认你在飞书应用的可用范围内。",
+    "account": "工作飞书账号不可用，请联系管理员核对在职和账号状态。",
+    "setup": "暂时无法开通 L1，请联系管理员检查办公室是否已启用。",
+    "invalid": "授权已失效，请重新使用飞书登录。",
+    "cancelled": "飞书授权已取消，可重新登录。",
+    "tenant": "请切换到研究院所在的飞书组织后重试。",
+    "group": "请联系管理员加入指定教师群后重试。",
+    "inactive": "员工账号已停用或没有研究院权限，请联系管理员核对账号状态和级别。",
+    "conflict": "绑定信息已变化或存在冲突。请联系管理员核对员工账号与飞书绑定关系。",
+    "link": "此飞书已接收员工通知，请先验证原账号，再绑定登录。",
+    "credentials": "账号或密码有误，或该账号不支持飞书登录。",
+    "unavailable": "暂时无法验证飞书身份和群成员资格，请稍后重试或使用原账号登录。",
+    "limited": "尝试次数过多，请稍后重试。",
+}
+
+
+def _login_config():
+    if not current_app.testing and current_app.secret_key == "dev-key-change-in-production":
+        return None
+    return sso.config()
+
+
+def _private(response):
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Content-Security-Policy"] = "frame-ancestors 'none'"
+    return response
+
+
+def _failed(reason, *, linking=False):
+    query = ("mode=link&" if linking else "") + "feishu=" + reason
+    return _private(redirect("/login?" + query, code=303))
+
+
+def _cancel_enrollment(cfg):
+    ticket = session.pop("_feishu_enrollment", None)
+    if ticket:
+        sso.discard(cfg, ticket)
+
+
+def _matches(expected, field):
+    return expected and compare_digest(expected.encode(), request.form.get(field, "").encode())
+
+
+@bp.route("/auth/feishu", methods=["GET", "POST"])
+def feishu_start():
+    cfg = _login_config()
+    if not cfg:
+        return _failed("unavailable")
+    _cancel_enrollment(cfg)
+    session.pop("_feishu_flow", None)
+    flow = {"state": secrets.token_urlsafe(32), "verifier": secrets.token_urlsafe(48), "ts": time.time()}
+    if request.method == "POST":
+        # Linking requires both the original staff password and a fresh OAuth proof.
+        if not _matches(session.get("_csrf_token"), "csrf"):
+            return _failed("invalid", linking=True)
+        if not app_utils.rate_fail_check(LOGIN_RATE_LIMIT, scope="login"):
+            return _failed("limited", linking=True)
+        user = _db.get_user_by_username(request.form.get("username", "").strip())
+        if (not user or not user["is_active"] or user["role"] not in _db.TEAM_ROLES or user["feishu_only"]
+                or not check_password_hash(user["password_hash"], request.form.get("password", ""))):
+            app_utils.rate_fail_record(scope="login")
+            return _failed("credentials")
+        flow["link"] = {"uid": user["id"], "nonce": flow["state"],
+                        "proof": sso.password_proof(user["password_hash"], flow["state"])}
+    session["_feishu_flow"] = flow
+    return _private(redirect(sso.authorize(cfg, flow["state"], flow["verifier"]), code=303))
+
+
+@bp.get("/auth/feishu/callback")
+def feishu_callback():
+    flow = session.pop("_feishu_flow", None)
+    cfg = _login_config()
+    linking = bool(flow and flow.get("link"))
+    if (not cfg or not flow or not 0 <= time.time() - flow["ts"] <= 300
+            or not compare_digest(flow["state"].encode(), request.args.get("state", "").encode())):
+        return _failed("invalid", linking=linking)
+    error = request.args.get("error")
+    if error:
+        return _failed("cancelled" if error == "access_denied" else "unavailable", linking=linking)
+    code = request.args.get("code")
+    if not code:
+        return _failed("invalid", linking=linking)
+    try:
+        result = sso.authenticate(cfg, code, flow)
+    except sso.Denied as exc:
+        return _failed(str(exc), linking=linking)
+    if isinstance(result, sso.Pending):
+        if session.get("role") in _db.TEAM_ROLES and app_utils.is_authenticated():
+            sso.discard(cfg, result.ticket)
+            return _failed("signed_in", linking=True)
+        session["_feishu_enrollment"] = result.ticket
+        return _private(redirect("/auth/feishu/confirm", code=303))
+    return _finish_feishu(*result)
+
+
+@bp.route("/auth/feishu/confirm", methods=["GET", "POST"])
+def feishu_confirm():
+    cfg = _login_config()
+    ticket = session.get("_feishu_enrollment")
+    if not cfg or not ticket:
+        return _failed("invalid")
+    try:
+        if request.method != "POST":
+            _, name = sso.enrollment(cfg, ticket)
+            return _private(make_response(render_template(
+                "feishu_login.html", mode="confirm", ticket=ticket, name=name)))
+        if not _matches(session.get("_csrf_token"), "csrf") or not _matches(ticket, "ticket"):
+            return _failed("invalid")
+        session.pop("_feishu_enrollment")
+        return _finish_feishu(*sso.confirm(cfg, ticket))
+    except sso.Denied as exc:
+        return _failed(str(exc))
+
+
+def _finish_feishu(user, subject):
+    app_utils.invalidate_session_user(user["id"])
+    start_staff_session(user)
+    session["_feishu_login"] = subject
+    from staff_learning import landing
+    return _private(redirect(landing() if user["role"] in ("L1", "L2") else "/platforms", code=303))
 
 
 def _platform_cards() -> list:
@@ -33,8 +172,9 @@ def _platform_cards() -> list:
 
     role = session.get("role")
     if role in ("L1", "L2"):
-        return [{"key": "profiling", "title": "麦田 Family Institute", "desc": "My availability",
-                 "entry": "查看日历", "href": "/app/calendar", "blank": False}]
+        from staff_learning import landing
+        return [{"key": "profiling", "title": "麦田 Family Institute", "desc": "个人工作区",
+                 "entry": "进入工作区", "href": landing(), "blank": False}]
     if role == "booking":
         return [{"key": "booking", "title": "员工预约", "desc": "新建和管理本人预约",
                  "entry": "进入预约", "href": "/booking?mine=1", "blank": False}]
@@ -122,6 +262,8 @@ def api_admin_login():
 def start_staff_session(user):
     session.clear()
     session['user_id'] = user['id']
+    if user.get("feishu_only"):
+        session["feishu_only"] = True
     session['role'] = user['role']
     session['institute_level'] = user.get('institute_level')
     session['advisor_name'] = user.get('advisor_name') or ''
@@ -180,6 +322,7 @@ def api_account_profile():
         "role": user["role"],
         "role_label": app_utils.role_label(user["role"]),
         "feishu_bound": bool(user.get("feishu_open_id")),
+        **({"feishu_only": True} if user.get("feishu_only") else {}),
     })
 
 

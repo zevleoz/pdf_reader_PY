@@ -24,6 +24,8 @@ def isolate(directory):
                       SECRET_KEY=secrets.token_hex(32), PYTHON_DOTENV_DISABLED="1")
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     os.chdir(directory)
+    from scripts.maitian_samples import configure_demo
+    configure_demo(directory)
     import app_utils
     for attr, subdirectory in [("DATA_DIR","data"), ("INPUT_DIR","input"), ("OUTPUT_DIR","output"),
                                ("UPLOAD_DIR","data/uploads")]:
@@ -133,6 +135,13 @@ def build_demo():
     for server in (app, demo):
         server.config["SESSION_COOKIE_NAME"] = "maitian_local_demo"
     roles = seed()
+    # The local reviewer needs the entire course, independent of staff onboarding.
+    from staff_learning import LearningAccess
+    with db.Session(db.engine) as s:
+        for uid, (level, *_) in roles.items():
+            if level == "L1":
+                s.add(LearningAccess(uid=uid, enrolled=datetime.utcnow(), quiz=datetime.utcnow()))
+        s.commit()
 
     @demo.route("/demo", methods=["GET", "POST"])
     def choose():

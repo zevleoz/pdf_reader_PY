@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  {% set title = {"login":"员工登录", "password":"账号密码登录", "link":"绑定已有账号", "confirm":"首次使用飞书登录"}[mode] %}
+  <title>{{ title }} · 麦田 Family Institute</title>
+  <style>
+    * {box-sizing:border-box}
+    [hidden]{display:none!important}
+    body,h1,h2,p{margin:0}
+    body{background:#fdfcf8;color:#181918;font:15px/1.55 "Helvetica Neue",Arial,"PingFang SC","Microsoft YaHei",sans-serif}
+    main{width:min(91%,1480px);margin:auto;min-height:100svh;display:flex;flex-direction:column}
+    header,header strong,.action{display:flex;align-items:center;justify-content:space-between;gap:10px}
+    header{min-height:72px;border-bottom:2px solid;font-size:14px}
+    header strong{font-size:19px;letter-spacing:-.03em}
+    header img{width:36px;filter:brightness(0)}
+    .spread{display:grid;grid-template-columns:7fr minmax(0,4fr);gap:6%;flex:1;padding-top:clamp(42px,8vh,105px)}
+    .cover{display:flex;flex-direction:column;justify-content:space-between;gap:36px}
+    h1{font:750 clamp(82px,min(9.35vw,14.5vh),168px)/.88 "Helvetica Neue",Arial,sans-serif;letter-spacing:-.046em;margin-left:-.04em}
+    h1 span{display:block;font:700 .74em/1 "PingFang SC",sans-serif;letter-spacing:-.045em;margin-bottom:.22em}
+    .field{display:block;width:100%;max-height:34vh;color:#d90c23}
+    section{overflow-wrap:anywhere;align-self:start;border-top:2px solid;padding:18px 0 36px}
+    h2{font-size:clamp(26px,2.25vw,38px);line-height:1.3;letter-spacing:-.025em}
+    p{color:#60625d;margin:12px 0 24px}
+    a,button,input{font:inherit;color:inherit;border:0;background:none;padding:0;border-radius:0;text-decoration:none}
+    a,button{cursor:pointer;transition:color .15s,background-color .15s}
+    button:hover,a:hover{color:#ba0820}
+    :focus-visible{outline:2px solid #174b38;outline-offset:4px}
+    .action{text-align:left;width:100%;min-height:56px;font-weight:550;border-bottom:1px solid #c4c7bc}
+    .action::after{content:"";width:20px;height:16px;flex:none;background:currentColor;
+      clip-path:polygon(0 45%,83% 45%,50% 5%,60% 0,100% 50%,60% 100%,50% 95%,83% 55%,0 55%);
+      transition:transform .2s}
+    .action:hover::after{transform:translateX(3px)}
+    .action:active{transform:translateY(1px)}
+    .back{display:inline-flex;align-items:center;min-height:44px;margin-top:10px;font-size:14px}
+    .back::before{content:"←";margin-right:10px;font:19px Arial}
+    #authorize{margin-top:22px}
+    details{border-bottom:1px solid #c4c7bc}
+    summary{display:flex;gap:14px;align-items:baseline;justify-content:space-between;
+      padding:18px 0;cursor:pointer;list-style:none;font-weight:550}
+    summary:focus-visible{outline-offset:0}
+    summary::-webkit-details-marker{display:none}
+    summary::after{content:"";flex:none;width:16px;height:16px;align-self:flex-start;margin:4px 2px 0 0;
+      background:linear-gradient(currentColor,currentColor) center/100% 1.5px no-repeat,
+                 linear-gradient(currentColor,currentColor) center/1.5px 100% no-repeat}
+    details[open] summary::after{background-size:100% 1.5px,0 0}
+    summary:hover,details[open] summary{color:#b2071b}
+    summary small{display:block;color:#555852;margin-top:6px;font-size:14px;line-height:1.6;font-weight:400;text-wrap:pretty}
+    summary small span{display:inline-block}
+    details .action{border:0;border-top:1px solid #d9dacf}
+    .primary[aria-busy=true]{opacity:.7;pointer-events:none}
+    @media(prefers-reduced-motion:reduce){*,*::after{transition:none!important;transform:none!important}}
+    .primary{background:#d90c23;color:white;border:0;padding:0 20px;font-size:16px}
+    .primary:hover{background:#b2071b;color:white}
+    .primary:disabled{opacity:.65}
+    label{display:block;font-size:14px;font-weight:550}
+    input{margin:5px 0 16px;border:1px solid #757874;background:white;width:100%;min-height:44px;padding:8px;font-size:16px;font-weight:400}
+    .help{font-size:13px;margin-bottom:0}
+    #err:focus{outline:none}
+    input:focus{outline:2px solid #181918;outline-offset:1px}
+    #err{font-size:14px;text-wrap:pretty;color:#a20a1e;margin:14px 0;line-height:1.6}
+    @media(max-width:960px){.spread{grid-template-columns:1.2fr 1fr;gap:4%}}
+    @media(max-width:740px){
+      header{min-height:60px;font-size:13px}header strong{font-size:16px}header img{width:29px}
+      .spread{display:flex;flex-direction:column;padding-top:30px;gap:0}
+      .cover{flex:1;gap:18px}
+      .cover h1{font-size:clamp(48px,min(17vw,8.3svh),80px)}
+      .field{max-height:14svh;align-self:flex-end;width:90%}
+      #authorize{margin-top:16px}summary{padding:15px 0}
+      .compact .cover{flex-direction:row;align-items:flex-end;gap:0;flex:0}
+      .compact h1{font-size:min(9vw,44px);margin-bottom:20px}
+      .compact .field{width:48%}
+      .compact .spread{padding-top:20px}
+      section{width:100%;padding:16px 0 22px}p{margin:8px 0 18px;font-size:14px}.action{min-height:50px}
+    }
+    @media(max-width:740px) and (max-height:690px){
+      .spread{padding-top:16px}.cover h1{font-size:min(13vw,44px)}
+      .field{max-height:10svh}.cover{gap:10px}summary{padding:12px 0}
+      details .action{min-height:44px}section{padding-bottom:10px}
+      .compact .cover{display:none}.compact section{border:0;padding-top:0}
+    }
+  </style>
+</head>
+<body>
+<main{% if mode != "login" or feishu_error %} class="compact"{% endif %}>
+  <header><strong><img src="/m1/assets/login_crest_white.png" alt="">凭远 APP·ARK</strong><a href="/student/login">学生问卷入口 ↗</a></header>
+  <div class="spread">
+    <div class="cover">
+      <h1><span>麦田</span>Family<br>Institute</h1>
+      <svg class="field" viewBox="0 0 800 287" fill="currentColor" preserveAspectRatio="xMinYMax meet" aria-hidden="true">
+        {% for y in [130,65,0,65,130] %}<g transform="translate({{loop.index0 * 161}} {{y}})">
+          {% for i in range(4) %}<path transform="translate(0 {{i * 81}})" d="M0 0Q76 0 76 76Q0 76 0 0M156 0Q80 0 80 76Q156 76 156 0"/>{% endfor %}
+        </g>{% endfor %}
+      </svg>
+    </div>
+    <section aria-labelledby="title">
+      <h2 id="title">{{ title }}</h2>
+      {% if mode == "link" %}
+        <p>验证原账号后，请用本人的工作飞书授权。原有级别、排班和培训进度都会保留。</p>
+      {% elif mode == "password" %}
+        <p>请输入原账号和密码。如果只用过飞书，请返回并使用飞书登录。</p>
+      {% elif mode == "confirm" %}
+        <p>工作飞书「<bdi>{{ name }}</bdi>」尚未绑定员工账号。已有排班或管理权限？请先绑定，保留原有级别和记录。</p>
+      {% endif %}
+      <div id="err" role="alert" tabindex="-1" {% if not feishu_error %}hidden{% endif %}>{{ feishu_error or "" }}</div>
+      {% if mode == "login" %}
+        <a class="action primary" id="authorize" href="/auth/feishu">使用飞书登录</a>
+        <details id="other"{% if feishu_error %} open{% endif %}>
+          <summary>
+            <span>其他登录方式<small>已有排班或管理权限？<span>首次使用请先绑定已有账号</span></small></span>
+          </summary>
+          <a class="action bind" href="{{ url_for('auth.login_page', mode='link', next=next_path) }}">绑定已有账号</a>
+          <a class="action" href="{{ url_for('auth.login_page', mode='password', next=next_path) }}">使用账号密码登录</a>
+        </details>
+      {% elif mode == "confirm" %}
+        <a class="action primary" href="/login?mode=link">绑定已有账号</a>
+        <form method="post" action="/auth/feishu/confirm" data-busy="正在开通…">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+          <input type="hidden" name="ticket" value="{{ ticket }}">
+          <button class="action" type="submit">我没有员工账号，确认开通 L1</button>
+        </form>
+        <p class="help">请在 5 分钟内确认。如非本人，请返回并切换飞书账号。</p>
+      {% else %}
+        {% set linking = mode == "link" %}
+        <form id="loginForm" method="post" {% if linking %}action="/auth/feishu" data-busy="正在验证…"{% else %}action="/api/admin/login"{% endif %}>
+          {% if linking %}<input type="hidden" name="csrf" value="{{ csrf_token() }}">{% endif %}
+          <label>员工账号<input id="user" name="username" autocapitalize="none" spellcheck="false" autocomplete="username" required></label>
+          <label>密码<input id="pwd" name="password" type="password" autocomplete="current-password" required></label>
+          <button id="submitBtn" class="action primary" type="submit">{{ "验证并前往飞书" if linking else "登录" }}</button>
+        </form>
+      {% endif %}
+      {% if mode != "login" %}
+        <a class="back" href="{{ url_for('auth.login_page', next=next_path) }}{% if mode in ('password', 'link') %}#other{% endif %}">返回登录方式</a>
+      {% endif %}
+      {% if mode in ("password", "link") %}<p class="help">忘记密码？请联系管理员重置原账号密码。</p>{% endif %}
+    </section>
+  </div>
+</main>
+{% if mode == "password" %}{% include "_password_login.html" %}{% endif %}
+<script>
+  {% if mode == "login" %}
+  const other = document.getElementById("other");
+  if (location.hash === "#other") other.open = true;
+  {% endif %}
+  const error = document.getElementById("err");
+  const user = document.getElementById("user");
+  if (!error.hidden) error.focus();
+  else if (user && matchMedia("(pointer:fine)").matches) user.focus();
+  {% if mode == "password" %}
+  document.getElementById("loginForm").addEventListener("submit", event => {
+    event.preventDefault();
+    doLogin();
+  });
+  {% else %}
+  const form = document.querySelector("form[data-busy]");
+  const action = form ? form.querySelector("button") : document.getElementById("authorize");
+  const original = action.textContent;
+  (form || action).addEventListener(form ? "submit" : "click", event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (action.hasAttribute("aria-busy")) return event.preventDefault();
+    action.setAttribute("aria-busy", "true");
+    action.textContent = form ? form.dataset.busy : "正在前往飞书…";
+  });
+  window.addEventListener("pageshow", event => {
+    if (event.persisted && {{ (mode == "confirm") | tojson }}) return location.reload();
+    action.removeAttribute("aria-busy");
+    action.textContent = original;
+    if (event.persisted && user) document.getElementById("pwd").value = "";
+  });
+  {% endif %}
+</script>
+</body></html>

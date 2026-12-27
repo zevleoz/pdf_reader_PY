@@ -13,7 +13,7 @@ def test_revoked_office_no_longer_exposes_assigned_student(site):
     when = datetime.fromisoformat(slot().replace("|", "T"))
     booking = db.add_booking("Private Student", when, location_id=first, capacity=4)
     db.assign_booking_assessor(booking, member)
-    client = login(site, "teacher")
+    client = login(site, "teacher", trained=True)
     assert client.get("/api/institute/calendar").json["meetings"][0]["student"] == "Private Student"
     db.update_user(member, office_ids=[other])
     assert client.get("/api/institute/calendar").json["meetings"] == []
@@ -46,8 +46,12 @@ def test_admin_provisions_teacher_and_teacher_changes_only_own_password(site):
             "role":level, "display_name":"试用老师", "office_ids":[office], "office_id":office})
         assert result.status_code == 200, result.json
         client = login(site, username)
-        assert client.get("/platforms").location == "/app/calendar"
-        assert client.get("/api/institute/calendar").json["office_id"] == office
+        if level == "L1":
+            assert client.get("/platforms").location == "/app/handbook"
+            assert client.get("/api/institute/calendar").status_code == 403
+        else:
+            assert client.get("/platforms").location == "/app/calendar"
+            assert client.get("/api/institute/calendar").json["office_id"] == office
         change = dict(current_password="test", new_password="example-new", confirm_password="example-new")
         url = "/api/account/password"
         assert client.post(url, json=change, headers={"X-CSRF-Token":""}).status_code == 403

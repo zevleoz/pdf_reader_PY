@@ -13,6 +13,7 @@ type Profile = {
   role: string;
   role_label: string;
   feishu_bound: boolean;
+  feishu_only?: boolean;
   error?: string;
 };
 
@@ -200,7 +201,7 @@ export default function Settings() {
 
           {canBindFeishu ? <FeishuNotifications initiallyBound={profile.feishu_bound} /> : null}
 
-          <section
+          {profile.feishu_only ? <p className="mt-7 text-sm text-mute">此账号使用飞书登录，无需单独设置密码。</p> : <section
             className="mt-7 max-w-[560px] border-t-2 border-rule pt-[9px]"
             aria-labelledby="settings-password-title"
           >
@@ -208,7 +209,7 @@ export default function Settings() {
               修改密码
             </h2>
             <PasswordForm />
-          </section>
+          </section>}
         </>
       ) : null}
     </div>

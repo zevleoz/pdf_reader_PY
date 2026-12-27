@@ -44,6 +44,7 @@ export default function Institute() {
   return <section className="max-w-[1240px]">
     <PageHeader title="研究院总览" sub="麦田 Family Institute" actions={
       <div className="flex flex-wrap gap-2">
+        <Button asChild variant="outline"><Link to="/institute/oral">L2 口试阅卷</Link></Button>
         <Button asChild variant="outline"><Link to="/calendar"><CalendarDays />My availability</Link></Button>
         <Button asChild variant="outline"><Link to="/users"><Users />账号管理</Link></Button>
         <Button asChild variant="outline"><Link to="/team?view=assign"><UserCheck />待分配</Link></Button>

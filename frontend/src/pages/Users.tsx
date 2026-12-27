@@ -182,6 +182,8 @@ export default function Users() {
   }
 
   function changeRole(user: UserRow, role: Role) {
+    if (role === "L3" && !window.confirm("将 " + (user.display_name || user.username) +
+      "（" + user.username + "）设为 L3？该账号将可管理其他成员、查看报告并分配预约。")) return;
     const payload: Record<string, unknown> = { role };
     void runRowMutation(user.id, payload, "角色已更新");
   }
@@ -436,6 +438,9 @@ export default function Users() {
               </p>
             ) : null}
 
+            {listState.data.feishu_login_enabled && !listState.data.limited && (
+              <p className="mb-3 text-sm text-mute">飞书登录已启用。已有账号请在登录页展开「其他登录方式」，选择「绑定已有账号」。指定教师群的新人确认没有员工账号后才会开通 L1。</p>
+            )}
             {listState.data.users.length === 0 ? (
               <StatePanel title="暂无用户" />
             ) : !listState.data.limited && !showAll ? (
@@ -449,6 +454,7 @@ export default function Users() {
                       <b>{user.display_name || user.username}</b>
                       {!user.is_active && <span className="ml-2 text-xs text-attention">已停用</span>}
                       {user.display_name && <p className="mt-1 text-xs text-mute">{user.username}</p>}
+                      {user.feishu_login && <p className="mt-1 text-xs text-s0">{user.feishu_only ? "飞书登录" : "飞书和密码登录"}</p>}
                     </div>
                     <div className="min-w-24 text-xs text-mute">
                       {user.role==="admin" && "管理员 · "}{base?.name || "待选办公室"}<p className="mt-1">提前 {user.calendar_days} 天</p>
@@ -459,8 +465,8 @@ export default function Users() {
                       {["L1", "L2", "L3"].map(level => <option key={level}>{level}</option>)}
                     </select>
                     <div className="flex items-center gap-2">
-                      <Button size="sm" variant="outline" disabled={disabled}
-                        onClick={() => openDialog({ kind: "password", user })}>重置密码</Button>
+                      {!user.feishu_only && <Button size="sm" variant="outline" disabled={disabled}
+                        onClick={() => openDialog({ kind: "password", user })}>重置密码</Button>}
                       <Button size="sm" variant="ghost" disabled={self || disabled} onClick={() => toggleActive(user)}>
                         {user.is_active ? "停用" : "启用"}
                       </Button>

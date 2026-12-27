@@ -34,6 +34,10 @@ _token_cache: Dict[str, Any] = {"token": "", "expires_at": 0.0}
 class FeishuError(RuntimeError):
     """飞书接口返回错误或配置缺失。"""
 
+    def __init__(self, message, *, code=None):
+        super().__init__(message)
+        self.code = code
+
 
 def _app_credentials() -> tuple:
     return (
@@ -73,7 +77,12 @@ def _post(path: str, payload: Dict[str, Any], token: str = "") -> Dict[str, Any]
             raw = resp.read().decode("utf-8")
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", "ignore")
-        raise FeishuError(f"HTTP {exc.code}: {detail[:300]}") from exc
+        try:
+            body = json.loads(detail)
+        except ValueError:
+            body = None
+        code = body.get("code") if isinstance(body, dict) else None
+        raise FeishuError(f"HTTP {exc.code}: {detail[:300]}", code=code) from exc
     except urllib.error.URLError as exc:
         raise FeishuError(f"网络错误: {exc.reason}") from exc
     try:
@@ -97,6 +106,8 @@ def tenant_access_token(force_refresh: bool = False) -> str:
             return _token_cache["token"]
         resp = _post("/open-apis/auth/v3/tenant_access_token/internal",
                      {"app_id": app_id, "app_secret": app_secret})
+        if not isinstance(resp, dict):
+            raise FeishuError("飞书未返回有效的应用凭证")
         if resp.get("code") != 0 or not resp.get("tenant_access_token"):
             raise FeishuError(f"获取 tenant_access_token 失败：{_error_message(resp)}")
         _token_cache["token"] = resp["tenant_access_token"]

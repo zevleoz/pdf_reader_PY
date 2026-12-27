@@ -176,11 +176,27 @@ def test_route_map_matches_inventory_and_methods(world):
         ("/api/institute/activity", ["GET"]),
         ("/api/institute/calendar", ["GET"]),
         ("/api/institute/calendar", ["PUT"]),
+        ("/api/institute/learning", ["POST"]),
+        ("/api/institute/oral/approve/<int:uid>", ["POST"]),
+        ("/api/institute/oral/paper", ["POST"]),
+        ("/api/institute/oral/progress", ["PUT"]),
+        ("/api/institute/oral/reviews", ["GET"]),
+        ("/api/institute/oral/reviews/<int:aid>", ["GET"]),
+        ("/api/institute/oral/reviews/<int:aid>/<action>", ["POST"]),
+        ("/api/institute/oral/reviews/<int:aid>/audio", ["GET"]),
+        ("/api/institute/oral/submit/<int:pid>/<code>", ["POST"]),
         ("/api/institute/team", ["GET"]),
         ("/api/institute/team/<int:booking_id>", ["GET"]),
         ("/api/institute/team/<int:booking_id>", ["POST"]),
+        ("/api/institute/training/y4", ["GET"]),
     ]
-    assert len(rules) == 340 + len(institute)
+    feishu = [(rule.rule, sorted(rule.methods - {"OPTIONS", "HEAD"}))
+               for rule in rules if rule.rule.startswith("/auth/feishu")]
+    assert sorted(feishu) == [
+        ("/auth/feishu", ["GET", "POST"]), ("/auth/feishu/callback", ["GET"]),
+        ("/auth/feishu/confirm", ["GET", "POST"]),
+    ]
+    assert len(rules) == 340 + len(institute) + len(feishu)
 
 
 def test_v1_health_auth_and_error_envelope(world, monkeypatch):

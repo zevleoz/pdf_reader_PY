@@ -7,6 +7,7 @@ from flask import (Blueprint, abort, jsonify, redirect, render_template,
 import db as _db
 import app_utils
 import feishu_notify
+import feishu_login
 from app_utils import invalidate_session_user, role_required
 
 bp = Blueprint("system", __name__)
@@ -71,7 +72,7 @@ def system_settings_page():
 @role_required('admin', 'advisor')
 def api_users_list():
     if _is_full_admin():
-        return jsonify({"ok": True, "users": _db.list_users()})
+        return jsonify({"ok": True, "users": _db.list_users(), "feishu_login_enabled": bool(feishu_login.config())})
     if not _is_m1_manager():
         return _forbidden()
     users = [{k: u.get(k) for k in _M1_ADMIN_USER_FIELDS}

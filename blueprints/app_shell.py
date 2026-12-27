@@ -5,10 +5,12 @@ from __future__ import annotations
 from pathlib import Path
 from urllib.parse import urlencode
 
-from flask import Blueprint, jsonify, make_response, redirect, request, send_from_directory
+from flask import session, Blueprint, jsonify, make_response, redirect, request, send_from_directory
 from markupsafe import escape
 
 import app_utils
+import staff_learning
+from blueprints.auth import _csrf_required
 
 bp = Blueprint("app_shell", __name__)
 
@@ -48,6 +50,22 @@ def render_app_page():
     return resp
 
 
+@bp.get("/api/institute/training/y4")
+@app_utils.role_required("L1", "L2", "admin")
+def y4_training():
+    """Private keys, other questions and recordings must never enter learner responses."""
+    response = jsonify(staff_learning.training())
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@bp.post("/api/institute/learning")
+@app_utils.role_required("L1")
+@_csrf_required
+def learning():
+    return staff_learning.update()
+
+
 @bp.route("/api/app/boot")
 def api_app_boot():
     if not app_utils.is_authenticated():
@@ -62,9 +80,11 @@ def api_app_boot():
             "display_name": user["display_name"],
             "role": role,
             "role_label": app_utils.role_label(role),
+            **({"feishu_only": True} if session.get("feishu_only") else {}),
             "is_assessor": int(user.get("is_assessor") or 0),
             "office_id": user.get("office_id"),
         },
+        **({"learning": staff_learning.access()} if role == "L1" else {}),
         "policy": app_utils.account_policy(),
         "nav": app_utils.nav_for_role(role),
         "platforms": _platform_cards(),

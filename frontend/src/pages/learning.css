@@ -1,0 +1,41 @@
+.fi-nav > span[aria-disabled] {display:flex; align-items:center; gap:5px; color:#706e68; font-weight:500; font-size:15px; white-space:nowrap}
+.fi-home,.fi-home label {display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
+.fi-home {margin-left:auto}
+.fi-home label {position:relative;min-height:42px}
+.fi-home select {position:absolute;inset:0;width:100%;opacity:0;font-size:16px}
+.fi-home [role=status] {color:var(--leaf)}
+.learn .fi-intro h2 {font:inherit;font-size:clamp(32px,3.6vw,54px);font-weight:750;letter-spacing:-.05em;line-height:1.25}
+.learn .fi-intro .learn-primary,.learn .fi-next .learn-primary {width:fit-content;gap:28px;margin-top:20px}
+.learn .fi-next {display:flex;gap:clamp(35px,10vw,148px);margin:38px 0}
+.learn .fi-next h2 {font-size:26px;letter-spacing:-.035em}
+.learn .fi-next p {color:var(--muted);margin:10px 0}
+.learn .fi-next section:first-child:last-child .learn-primary {margin-top:0}
+.learn .fi-next section + section .learn-primary {background:transparent;color:var(--red);border:1px solid currentColor}
+.learn .fi-next section + section .learn-primary:hover {background:#fbeeee}
+.learn .fi-action [role=alert] {font-size:14px;color:var(--red);margin-top:10px}
+.learn .fi-action button:disabled {opacity:.65}
+.learn .fi-read-next {margin-left:auto}
+.learn .fi-read-next button, .learn .fi-action button {display:flex;justify-content:space-between;gap:16px}
+@media(max-width:830px) {
+  .fi-nav > span[aria-disabled] {font-size:14px}
+  .learn .fi-next {flex-direction:column;gap:30px;margin:26px 0}
+  .learn .fi-next h2 {font-size:22px}
+  .learn .fi-intro .learn-primary,.learn .fi-next .learn-primary {font-size:15px;min-height:46px;margin-top:15px;gap:16px}
+  .learn .fi-intro {position:relative}
+  .learn .fi-intro>div {width:100%}
+  .learn .fi-intro .learn-field {position:absolute;right:0;bottom:0;width:24%;pointer-events:none}
+  .learn .fi-intro p {max-width:24em}
+}
+@media(max-width:630px) {
+  .fi-home label span span,.fi-home label svg:first-of-type {display:none}
+  .fi-home {margin:0}
+  .fi-home label {min-width:40px;gap:1px;justify-content:center}
+  .fi-home [role=status]:not(:empty) {position:absolute;right:4%;top:106px;background:white;z-index:2;padding:4px 8px}
+  .mt-calendar nav.fi-nav {gap:0;justify-content:space-between}
+  .fi-nav > span[aria-disabled],.fi-nav a {font-size:clamp(12px,3.4vw,14px);gap:3px}
+  .learn .fi-intro h2 {font-size:28px}
+}
+@media(max-width:370px) {
+  .learn .fi-intro:has(.fi-action) .learn-field {display:none}
+  .fi-nav > span[aria-disabled] svg {width:12px}
+}

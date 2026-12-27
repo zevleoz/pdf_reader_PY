@@ -8,6 +8,9 @@ import Harvest from "./Harvest";
 import { PasswordForm } from "./Settings";
 import { Dialog, DialogTrigger, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import "./calendar.css";
+import Training from "@/training/Training";
+import { HomeChoice } from "./Learning";
+import { NavLink, useLocation } from "react-router-dom";
 
 export type CalendarData = {
   interval: number;
@@ -31,28 +34,57 @@ const toDraft = (d: CalendarData) => ({
 });
 
 export default function Calendar() {
-  const {user} = useBoot();
+  const {user,learning} = useBoot();
+  const locked = learning?.handbook === false;
+  const {pathname,search} = useLocation();
+  const page = pathname.startsWith("/handbook") ? "handbook" : pathname.startsWith("/journey") ? "journey" : "calendar";
+  const training = page !== "calendar";
+  const [visited, setVisited] = useState(training);
+  useEffect(() => {
+    if (training) setVisited(true);
+    document.title = ({handbook:"L1 手册",journey:"L2 成长之路",calendar:"My availability"})[page] + " · 麦田 Family Institute";
+    window.scrollTo(0,0);
+  }, [page,search,training]);
   const [data,setData] = useState<CalendarData>();
   const [error,setError] = useState("");
   useEffect(() => {
-    document.title = "My availability · 麦田 Family Institute";
+    if (locked) return;
     let live = true;
     getJSON<CalendarData>(endpoint).then(d => { if(live) setData(d); })
       .catch(e => { if(live) setError(errorText(e)); });
     return () => { live = false; };
-  }, []);
+  }, [locked]);
   const exit = <>{user.role==="admin" && <a className="mt-back" href="/app/institute">研究院总览</a>}<button aria-label="退出登录" title="退出登录" onClick={() => logout()}><LogOut size={17}/></button></>;
-  if (!data?.offices.length) return <div className="mt-calendar"><Brand level={user.role_label} name={user.display_name}>{exit}</Brand>
+  const navigation = <nav className="fi-nav mt-wrap" aria-label="研究院工作区">
+    <NavLink to="/handbook">L1 手册</NavLink>
+    {locked ? <>
+      <span aria-disabled="true"><LockKeyhole size={14}/>My availability</span>
+      <span aria-disabled="true"><LockKeyhole size={14}/>L2 成长之路</span>
+    </> : <>
+      <NavLink to="/calendar">My availability</NavLink>
+      <NavLink to="/journey">L2 成长之路</NavLink>
+    </>}
+    {learning?.handbook && <HomeChoice learning={learning}/>}
+  </nav>;
+  return <div className="mt-calendar">
+    <Brand level={user.role_label} name={user.display_name}>{exit}</Brand>
+    {navigation}
+    {(visited || training) && <Training page={page}/>}
+    <div hidden={training}>
+    {!data?.offices.length ?
     <p role="status" className="mt-load">{error || (data ? "暂无启用的办公室，请联系管理员。" : "正在载入日历…")}
-      {error && <button onClick={() => location.reload()}>重新载入</button>}</p></div>;
-  return <Planner live level={user.role_label} initial={data} name={user.display_name} submit={body => putJSON<CalendarData>(endpoint, body)}>{exit}</Planner>;
+      {error && <button onClick={() => location.reload()}>重新载入</button>}</p> :
+    <Planner live={!training} initial={data} submit={body => putJSON<CalendarData>(endpoint, body)}/>}
+    </div>
+  </div>;
 }
 
 function Brand({name,children,level}: {name:string; level:string; children:ReactNode}) {
+  const {user} = useBoot();
   return <header className="mt-brand"><div className="mt-wrap">
     <img width="34" height="34" src="/m1/assets/login_crest_white.png" alt=""/>
     <strong>麦田 <span>Family Institute</span></strong>
-    <Dialog>
+    {user.feishu_only ? <span className="mt-user">{name} <small>{level}</small></span> : <Dialog>
       <DialogTrigger asChild>
         <button className="mt-user" aria-label={name+" · 修改密码"} title="修改密码">
           {name} <small>{level}</small><ChevronDown size={14}/>
@@ -62,7 +94,7 @@ function Brand({name,children,level}: {name:string; level:string; children:React
         <DialogTitle>修改密码</DialogTitle>
         <PasswordForm/>
       </DialogContent>
-    </Dialog>{children}
+    </Dialog>}{children}
   </div></header>;
 }
 
@@ -98,9 +130,9 @@ function Timeline({starts, appointments}: {starts:string[]; appointments: Calend
   </span>;
 }
 
-export function Planner({initial, name, submit, children, live=false,level="L1"}: {
-  live?: boolean; level?:string;
-  initial:CalendarData; name:string; submit:(changes:Changes)=>Promise<CalendarData>; children:ReactNode
+function Planner({initial, submit, live}: {
+  live:boolean;
+  initial:CalendarData; submit:(changes:Changes)=>Promise<CalendarData>
 }) {
   const [data,setData] = useState(initial);
   const [draft,setDraft] = useState(() => toDraft(initial));
@@ -298,8 +330,7 @@ export function Planner({initial, name, submit, children, live=false,level="L1"}
       {keys.length < choices.length && <small>划线时段为办公室休息时间</small>}
     </section>;
   }
-  return <div className="mt-calendar">
-    <Brand name={name} level={level}>{children}</Brand>
+  return <>
     <main>
       <fieldset disabled={saving}>
         <div className="mt-hero"><Harvest/><div className="mt-wrap">
@@ -409,5 +440,5 @@ export function Planner({initial, name, submit, children, live=false,level="L1"}
           onClick={()=>setTargets(targets.includes(d)?targets.filter(t=>t!==d):[...targets,d])}>{wdOf(d)}<b>{md(d)}</b></button>)}</div>}
       <button className="mt-submit" disabled={!copyWeek && !targets.length} onClick={copy}>{copyWeek ? "沿用排班" : "复制排班"}</button>
     </dialog>
-  </div>;
+  </>;
 }

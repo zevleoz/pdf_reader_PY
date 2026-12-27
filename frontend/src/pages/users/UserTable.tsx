@@ -163,7 +163,7 @@ export default function UserTable(props: Props) {
                   aria-label={`${user.feishu_open_id ? "修改" : "绑定"}飞书：${user.username}`}
                   onClick={() => onEditFeishu(user)}
                 >
-                  {user.feishu_open_id ? "修改飞书" : "绑定飞书"}
+                  {user.feishu_open_id ? "修改通知" : "绑定通知"}
                 </Button>
               </TableCell>
               <TableCell>
@@ -177,9 +177,11 @@ export default function UserTable(props: Props) {
                   <option value="L1">L1</option>
                   <option value="L2">L2</option>
                   <option value="L3">L3</option>
-                  <option value="advisor">顾问</option>
-                  <option value="viewer">只读</option>
-                  <option value="front">前台</option>
+                  {!user.feishu_only && <>
+                    <option value="advisor">顾问</option>
+                    <option value="viewer">只读</option>
+                    <option value="front">前台</option>
+                  </>}
                   {bookingOnly && <option value="booking">仅预约</option>}
                 </select>
               </TableCell>
@@ -277,16 +279,16 @@ export default function UserTable(props: Props) {
               </TableCell>
               <TableCell>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <Button variant="outline" size="sm" disabled={busy} onClick={() => onResetPassword(user)}>
+                  {!user.feishu_only && <Button variant="outline" size="sm" disabled={busy} onClick={() => onResetPassword(user)}>
                     重置密码
-                  </Button>
+                  </Button>}
                   <Button variant="outline" size="sm" disabled={busy} onClick={() => onToggleActive(user)}>
                     {active ? "停用" : "启用"}
                   </Button>
                   <Button variant="outline" size="sm" disabled={busy} onClick={() => onEditAdvisor(user)}>
                     顾问
                   </Button>
-                  {user.id === meId ? null : (
+                  {user.id === meId || user.feishu_login ? null : (
                     <Button
                       variant="ghost"
                       size="sm"

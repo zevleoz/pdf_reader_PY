@@ -9,6 +9,8 @@ export type UserRow = {
   advisor_name?: string;
   feishu_email?: string;
   feishu_open_id?: string;
+  feishu_only?: boolean;
+  feishu_login?: boolean;
   student_scope?: string;
   detail_level?: string;
   m1_access?: number;
@@ -21,7 +23,7 @@ export type UserRow = {
   calendar_office_id?: number | null;
 };
 
-export type ListResponse = { ok: boolean; users: UserRow[]; limited?: boolean; error?: string };
+export type ListResponse = { ok: boolean; users: UserRow[]; feishu_login_enabled?: boolean; limited?: boolean; error?: string };
 
 export type CheckResponse = {
   ok: boolean;

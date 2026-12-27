@@ -67,3 +67,7 @@ export function errorText(err: unknown, fallback = "操作失败"): string {
   if (err instanceof Error) return err.message;
   return fallback;
 }
+
+export function submitAudio<T>(url:string, body:Blob):Promise<T> {
+  return request<T>(url, {method:"POST", headers:{"X-CSRF-Token":csrfToken(),"Content-Type":"audio/wav"}, body});
+}

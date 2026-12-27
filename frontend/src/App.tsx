@@ -9,6 +9,7 @@ import Questionnaires from "@/pages/Questionnaires";
 import StudentProfile from "@/pages/StudentProfile";
 import Workbench from "@/pages/Workbench";
 import Calendar from "@/pages/Calendar";
+import OralAdmin from "@/training/OralAdmin";
 import Institute from "@/pages/Institute";
 import Team from "@/pages/Team";
 import Booking from "@/pages/Booking";
@@ -30,11 +31,13 @@ function FrontGate({ children }: { children: React.ReactNode }) {
   const boot = useBoot();
   const loc = useLocation();
   const path = loc.pathname.replace(/\/$/, "");
-  if (["L1","L2"].includes(boot.user.role) && path !== "/calendar") return <Navigate to="/calendar" replace />;
-  if (path === "/calendar" && !["L1","L2","admin"].includes(boot.user.role)) return <Home />;
+  const personal = ["/calendar","/handbook","/journey"].includes(path);
+  if (boot.learning && !boot.learning.handbook && path !== "/handbook") return <Navigate to="/handbook" replace />;
+  if (["L1","L2"].includes(boot.user.role) && !personal) return <Navigate to={"/"+(boot.learning?.home ?? "calendar")} replace />;
+  if (personal && !["L1","L2","admin"].includes(boot.user.role)) return <Home />;
   if (path === "/booking" && boot.user.role === "admin" && new URLSearchParams(loc.search).get("team") === "1")
     return <Navigate to="/team" replace />;
-  if ((path === "/institute" || path === "/team") && boot.user.role !== "admin") return <Home />;
+  if ((path === "/institute" || path === "/institute/oral" || path === "/team") && boot.user.role !== "admin") return <Home />;
   if (boot.user.role === "front" && path !== "/handoff") {
     return <Navigate to="/handoff" replace />;
   }
@@ -54,7 +57,11 @@ export default function App() {
         <BootProvider>
           <FrontGate>
             <Routes>
-              <Route path="calendar" element={<Calendar />} />
+              <Route element={<Calendar />}>
+                <Route path="calendar" />
+                <Route path="handbook" />
+                <Route path="journey" />
+              </Route>
               <Route element={<AppShell />}>
                 <Route index element={<Home />} />
                 <Route path="students" element={<Students />} />
@@ -63,6 +70,7 @@ export default function App() {
                 <Route path="flow" element={<FlowRedirect />} />
                 <Route path="workbench" element={<Workbench />} />
                 <Route path="institute" element={<Institute />} />
+                <Route path="institute/oral" element={<OralAdmin />} />
                 <Route path="team" element={<Team />} />
                 <Route path="booking" element={<Booking />} />
                 <Route path="handoff" element={<Handoff />} />

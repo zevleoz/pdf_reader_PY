@@ -507,23 +507,35 @@ def register_front_desk_guard(app) -> None:
     @app.before_request
     def _front_desk_guard():
         path = request.path or "/"
+        if session.get("_feishu_login"):
+            import feishu_login
+            if not feishu_login.session_allowed(session["_feishu_login"]):
+                session.clear()
         if not is_authenticated():
+            return None
+        if request.endpoint in ("auth.feishu_start", "auth.feishu_callback", "auth.feishu_confirm"):
             return None
         role = session.get("role")
         if role in ("L1", "L2"):
+            import staff_learning
             if path in ("/", "/platforms", "/app", "/app/"):
-                return redirect("/app/calendar")
+                return redirect(staff_learning.landing())
+            if role == "L1":
+                denied = staff_learning.guard()
+                if denied is not None:
+                    return denied
             if path == "/m1/assets/login_crest_white.png":
                 return None
             if request.endpoint in {
                 "auth.login_page", "auth.api_admin_login", "auth.api_admin_logout", "auth.logout",
                 "app_shell.app_assets", "app_shell.api_app_boot", "tools.personal_calendar", "tools.publish_calendar",
+                "app_shell.y4_training", "app_shell.learning", "y4_oral.submit", "y4_oral.mark_step",
                 "auth.api_account_password",
                 "favicon",
-            } or (request.endpoint == "app_shell.app_page" and path == "/app/calendar"):
+            } or (request.endpoint == "app_shell.app_page" and path.rstrip("/") in ("/app/calendar", "/app/handbook", "/app/journey")):
                 return None
             if _is_api_request():
-                return jsonify(ok=False, error="此账号仅可管理本人排班"), 403
+                return jsonify(ok=False, error="此账号仅可管理本人排班和参加培训"), 403
             abort(403)
         if role == "booking":
             if path in ("/", "/platforms"):

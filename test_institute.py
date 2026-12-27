@@ -12,6 +12,8 @@ import partner_reservations
 
 @pytest.fixture()
 def site(tmp_path, monkeypatch):
+    from scripts.maitian_samples import samples
+    monkeypatch.setenv("Y4_TRAINING_DIR", samples(tmp_path))
     url = f"sqlite:///{tmp_path}/institute.db"
     engine = db.create_engine(url)
     monkeypatch.setattr(db, "engine", engine)
@@ -26,7 +28,13 @@ def site(tmp_path, monkeypatch):
     engine.dispose()
 
 
-def login(site, username):
+def login(site, username, *, trained=False):
+    if trained:
+        from staff_learning import LearningAccess
+        with db.Session(db.engine) as s:
+            uid = db.get_user_by_username(username)["id"]
+            s.add(LearningAccess(uid=uid, enrolled=datetime.utcnow(), quiz=datetime.utcnow()))
+            s.commit()
     client = site.test_client()
     assert client.post("/api/admin/login", json=dict(username=username, password="test")).status_code == 200
     with client.session_transaction() as session:
@@ -59,8 +67,8 @@ def test_level_routing_and_access(site):
     assert admin.post("/api/users", json=dict(username="member", password="test",
         role="L1", student_scope="all", m1_access=1, detail_level="full")).status_code == 200
     member = login(site, "member")
-    assert member.get("/platforms").location == "/app/calendar"
-    assert member.get("/app/calendar").status_code == 200
+    assert member.get("/platforms").location == "/app/handbook"
+    assert member.get("/app/calendar").location == "/app/handbook"
     boot = member.get("/api/app/boot").json
     assert boot["user"]["role_label"] == "L1" and boot["nav"] == []
     assert boot["policy"]["student_scope"] == "none" and not boot["policy"]["m1_access"]
@@ -71,15 +79,15 @@ def test_level_routing_and_access(site):
         assert member.post(path, json={}).status_code == 403
     assert admin.put(f"/api/users/{new['id']}", json={"role": "L1"}).status_code == 200
     assert assistant.get("/api/users").status_code == 403
-    assert assistant.get(URL).status_code == 200
+    assert assistant.get(URL).status_code == 403
 
 
 def test_public_and_partner_capacity_and_assignment(site):
     office = db.get_default_location_id()
     a = db.create_user("first", "test", "L1", office_id=office)
     b = db.create_user("second", "test", "L1", office_id=office)
-    first = login(site, "first")
-    second = login(site, "second")
+    first = login(site, "first", trained=True)
+    second = login(site, "second", trained=True)
     admin = login(site, "owner")
     public = site.test_client()
     when = datetime.fromisoformat(slot().replace("|", "T"))
@@ -114,7 +122,7 @@ def test_public_and_partner_capacity_and_assignment(site):
 def test_office_change_validation_and_deactivation(site):
     sh, bj, other = [o["id"] for o in db.list_locations()]
     uid = db.create_user("member", "test", "L1", office_ids=[sh, bj])
-    c = login(site, "member")
+    c = login(site, "member", trained=True)
     assert c.put(URL, json=plan(sh), headers={"X-CSRF-Token": ""}).status_code == 403
     assert c.put(URL, json=plan(other)).status_code == 403
     for payload in (plan(sh, slot(0)), plan(sh, slot(8)), plan(sh, slot(1, "12:00")),

@@ -3,8 +3,10 @@ import { createContext, createElement, useContext, useEffect, useState, type Rea
 export type NavLink = { key: string; label: string; href: string; icon?: string; blank?: boolean };
 export type NavGroup = { key: string; title: string; links: NavLink[] };
 export type Platform = { key: string; title: string; desc: string; href: string; blank: boolean };
+export type Learning = { handbook:boolean; enrolled:boolean; quiz:boolean; home:"handbook"|"calendar"|"journey" };
 export type Boot = {
-  user: { display_name: string; role: string; role_label: string; is_assessor?: number; office_id?: number | null };
+  learning?: Learning;
+  user: { display_name: string; role: string; role_label: string; feishu_only?: boolean; is_assessor?: number; office_id?: number | null };
   policy: { role: string; student_scope: string; detail_level: string; m1_access: number | boolean };
   nav: NavGroup[];
   platforms: Platform[];
