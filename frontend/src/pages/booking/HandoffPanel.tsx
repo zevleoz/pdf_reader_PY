@@ -12,6 +12,7 @@ export type HandoffBooking = {
   student_name: string;
   student_nickname?: string;
   understands_basic_chinese?: boolean | null;
+  chinese_at_native_level?: boolean | null;
   parent_name?: string;
   parent_phone?: string;
   student_code: string;
@@ -169,7 +170,9 @@ function BookingDetails({ bookingId, onClose, showScheduleLink = true, onAccount
       <div className="mb-3">
         {booking.status === "cancelled" && <Row label="状态" value="已取消" />}
         {booking.student_nickname && <Row label="学生常用名" value={booking.student_nickname} />}
-        {typeof booking.understands_basic_chinese === "boolean" && (
+        {typeof booking.chinese_at_native_level === "boolean" ? (
+          <Row label="中文为母语或者达到母语水平" value={booking.chinese_at_native_level ? "是" : "否"} />
+        ) : typeof booking.understands_basic_chinese === "boolean" && (
           <Row label="学生能看懂基本中文" value={booking.understands_basic_chinese ? "是" : "否"} />
         )}
         {booking.parent_phone && <Row label="家长手机号" value={booking.parent_phone} />}

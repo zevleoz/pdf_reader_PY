@@ -1039,6 +1039,11 @@ def _booking_intake_fields(data, *, contact_required=False):
         return None, _err("请选择学生是否能看懂基本中文")
     fields = ({"understands_basic_chinese": understands_basic_chinese}
               if understands_basic_chinese is not None else {})
+    chinese_at_native_level = data.get("chinese_at_native_level")
+    if chinese_at_native_level is not None:
+        if not isinstance(chinese_at_native_level, bool):
+            return None, _err("请选择中文是否为母语或者达到母语水平")
+        fields["chinese_at_native_level"] = chinese_at_native_level
     keys = ("student_nickname", "parent_name", "parent_phone")
     if not contact_required and not any(key in data for key in keys):
         return fields, None

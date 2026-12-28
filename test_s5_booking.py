@@ -404,4 +404,5 @@ def test_early_decision_booking(app, world, monkeypatch):
     with Session(world) as session:
         booking = session.get(_db.Booking, response.json['booking_id'])
         assert booking.school == '示例大学' and booking.understands_basic_chinese is True
+        assert booking.chinese_at_native_level is None
         assert '早申圣诞福利' in booking.notes

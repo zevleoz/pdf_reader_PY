@@ -106,11 +106,11 @@
             <span>单亲家庭</span>
           </label>
           {% endif %}
-          {% if not edit or edit.understands_basic_chinese is not none %}
-          <label class="bk-check" for="fUnderstandsChinese">
-            <input type="checkbox" id="fUnderstandsChinese" name="understands_basic_chinese"
-                   {% if edit %}disabled{% if edit.understands_basic_chinese %} checked{% endif %}{% endif %} />
-            <span>学生能看懂基本中文</span>
+          {% if not edit or edit.chinese_at_native_level is not none %}
+          <label class="bk-check" for="fChineseAtNativeLevel">
+            <input type="checkbox" id="fChineseAtNativeLevel" name="chinese_at_native_level"
+                   {% if edit %}disabled{% if edit.chinese_at_native_level %} checked{% endif %}{% endif %} />
+            <span>中文为母语或者达到母语水平</span>
           </label>
           {% endif %}
           <label class="bk-field" for="fNotes">备注（选填）
@@ -198,7 +198,7 @@
       var advisorEl = document.getElementById('fAdvisor');
       var notesEl = document.getElementById('fNotes');
       var singleParentEl = document.getElementById('fSingleParent');
-      var understandsChineseEl = document.getElementById('fUnderstandsChinese');
+      var chineseAtNativeLevelEl = document.getElementById('fChineseAtNativeLevel');
       var summaryEl = document.getElementById('fSummary');
       var goBtn = document.getElementById('fGo');
       var initialGoText = goBtn.textContent;
@@ -457,7 +457,7 @@
         nameEl.readOnly = false; nameEl.value = '';
         nicknameEl.value = ''; parentPhoneEl.value = ''; parentNameEl.value = '';
         notesEl.value = '';
-        understandsChineseEl.checked = false;
+        chineseAtNativeLevelEl.checked = false;
         if (singleParentEl) singleParentEl.checked = false;
         goBtn.disabled = false; goBtn.textContent = initialGoText;
         formView.hidden = false; doneView.hidden = true; clearError();
@@ -502,7 +502,7 @@
           invite: S.invite
         };
         if (!edit) {
-          body.understands_basic_chinese = understandsChineseEl.checked;
+          body.chinese_at_native_level = chineseAtNativeLevelEl.checked;
           body.student_nickname = nicknameEl.value.trim();
           body.parent_phone = parentPhone;
           body.parent_name = parentName;

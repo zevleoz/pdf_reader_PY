@@ -566,12 +566,12 @@ def test_no_login_intake_records_the_entered_advisor_without_granting_account_ac
     form = {"student_name": "虚构学员", "student_nickname": " Alex ",
             "parent_name": " 虚构家长 ", "parent_phone": "138 0000 0000", "location_id": world["sh"],
             "appointment_time": "2026-12-01T13:00:00", "advisor_name": " 李顾问 ",
-            "single_parent": True, "notes": "虚构测评备注", "understands_basic_chinese": True}
+            "single_parent": True, "notes": "虚构测评备注", "chinese_at_native_level": True}
     assert anonymous.post(endpoint, json={**form, "advisor_name": " "}).status_code == 400
     assert anonymous.post(endpoint, json={**form, "location_id": None}).status_code == 400
     assert anonymous.post(endpoint, json={**form, "appointment_time": "2026-11-30T13:00:00"}).status_code == 400
     for invalid in ({"student_name": " "}, {"parent_name": ""}, {"parent_phone": "+123@example.test"},
-                    {"understands_basic_chinese": "false"}):
+                    {"chinese_at_native_level": "false"}):
         assert anonymous.post(endpoint, json={**form, **invalid}).status_code == 400
     response = anonymous.post(endpoint, json=form)
     assert response.status_code == 200
@@ -581,7 +581,8 @@ def test_no_login_intake_records_the_entered_advisor_without_granting_account_ac
     assert (booking["student_name"], booking["student_nickname"], booking["parent_name"], booking["parent_phone"]) == (
         "虚构学员", "Alex", "虚构家长", "+8613800000000",
     )
-    assert booking["understands_basic_chinese"] is True
+    assert booking["chinese_at_native_level"] is True
+    assert booking["understands_basic_chinese"] is None
     assert "parent_phone" not in response.json
     assert anonymous.get(f"/api/booking/{booking_id}/handoff").status_code == 401
     assert booking["source"] == "internal" and booking["created_by"] is None
@@ -636,14 +637,14 @@ def test_booking_receipt_signup_uses_unique_email_or_phone_with_booking_only_acc
         "student_code": "Y4-0001", "location_id": world["sh"], "appointment_time": "2026-12-01T15:30:00",
     }, headers={"X-CSRF-Token": app_utils_token(person)}).status_code == 403
     again = person.post("/api/bookings/staff", json={
-        **contact, "understands_basic_chinese": False, "new_name": "后续虚构学生", "advisor_name": "虚构同事", "location_id": world["sh"],
+        **contact, "chinese_at_native_level": False, "new_name": "后续虚构学生", "advisor_name": "虚构同事", "location_id": world["sh"],
         "appointment_time": "2026-12-01T15:30:00",
     }, headers={"X-CSRF-Token": app_utils_token(person)})
     assert again.status_code == 200
     again_details = _db.get_booking_detail(again.json["booking_id"])
     assert again_details["student_nickname"] == ""
-    assert again_details["understands_basic_chinese"] is False
-    assert _db.get_booking_detail(first_booking)["understands_basic_chinese"] is None
+    assert again_details["chinese_at_native_level"] is False
+    assert _db.get_booking_detail(first_booking)["chinese_at_native_level"] is None
     assert again_details["parent_phone"] == "+8613900000000"
     edit_page = person.get(f'/booking?edit={again.json["booking_id"]}').get_data(as_text=True)
     assert 'value="+8613900000000"' in edit_page

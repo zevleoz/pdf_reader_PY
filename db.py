@@ -114,6 +114,7 @@ class Booking(Base):
     parent_name = Column(String(100))
     parent_phone = Column(String(50))
     understands_basic_chinese = Column(Boolean)
+    chinese_at_native_level = Column(Boolean)
     appointment_time = Column(DateTime, nullable=False)
     status = Column(String(20), default="pending")
     notes = Column(Text)
@@ -661,6 +662,7 @@ def _ensure_ops_schema() -> None:
         ("parent_name", "VARCHAR(100)"),
         ("parent_phone", "VARCHAR(50)"),
         ("understands_basic_chinese", "BOOLEAN"),
+        ("chinese_at_native_level", "BOOLEAN"),
     ])
     add_columns("locations", [("staffed_calendar", "BOOLEAN NOT NULL DEFAULT FALSE")])
     add_columns("users", [
@@ -1330,7 +1332,8 @@ def add_booking(student_name: str, appointment_time: datetime,
                 staff_request_id: Optional[str] = None, *,
                 student_nickname: str = "", parent_name: str = "",
                 parent_phone: str = "",
-                understands_basic_chinese: Optional[bool] = None) -> int:
+                understands_basic_chinese: Optional[bool] = None,
+                chinese_at_native_level: Optional[bool] = None) -> int:
     """Create a booking. Returns booking id. capacity 给定时原子检查容量/关闭，失败抛 SlotUnavailable。"""
     with Session(engine) as sess:
         _lock_and_check_slot(sess, location_id, appointment_time, capacity)
@@ -1341,6 +1344,7 @@ def add_booking(student_name: str, appointment_time: datetime,
             student_phone=student_phone,
             student_nickname=student_nickname, parent_name=parent_name, parent_phone=parent_phone,
             understands_basic_chinese=understands_basic_chinese,
+            chinese_at_native_level=chinese_at_native_level,
             student_id=student_id,
             appointment_time=appointment_time,
             notes=notes,
@@ -1372,7 +1376,8 @@ def create_booking_with_student(student_name: str, appointment_time: datetime,
                                 staff_request_id: Optional[str] = None, *,
                                 student_nickname: str = "", parent_name: str = "",
                                 parent_phone: str = "",
-                                understands_basic_chinese: Optional[bool] = None) -> tuple:
+                                understands_basic_chinese: Optional[bool] = None,
+                                chinese_at_native_level: Optional[bool] = None) -> tuple:
     """Create student + booking in one transaction. Returns (student_id, booking_id).
 
     match_existing=True（旧行为）按姓名复用已有学生；公开预约链接传 False，一律新建学生。
@@ -1413,7 +1418,8 @@ def create_booking_with_student(student_name: str, appointment_time: datetime,
                     requester_name=requester_name, created_by=created_by,
                     invite_token=invite_token, staff_request_id=staff_request_id,
                     student_nickname=student_nickname, parent_name=parent_name, parent_phone=parent_phone,
-                    understands_basic_chinese=understands_basic_chinese)
+                    understands_basic_chinese=understands_basic_chinese,
+                    chinese_at_native_level=chinese_at_native_level)
                 booking_id = booking.id
                 sess.commit()
                 return student_id, booking_id
@@ -1671,6 +1677,7 @@ def staff_bookings(actor_id: int, *, booking_id=None):
             "student_nickname": booking.student_nickname or "",
             "parent_name": booking.parent_name or "", "parent_phone": booking.parent_phone or "",
             "understands_basic_chinese": booking.understands_basic_chinese,
+            "chinese_at_native_level": booking.chinese_at_native_level,
             "location_id": booking.location_id, "location_name": location or "",
             "appointment_time": booking.appointment_time, "status": booking.status,
         } for booking, location in sess.execute(stmt)]
@@ -2075,6 +2082,7 @@ def get_booking_detail(booking_id: int) -> Optional[Dict[str, Any]]:
             "parent_name": b.parent_name or "",
             "parent_phone": b.parent_phone or "",
             "understands_basic_chinese": b.understands_basic_chinese,
+            "chinese_at_native_level": b.chinese_at_native_level,
             "student_code": code or "",
             "appointment_time": b.appointment_time.isoformat() if b.appointment_time else None,
             "appointment_date": b.appointment_time.date().isoformat() if b.appointment_time else "",
