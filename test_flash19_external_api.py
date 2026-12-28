@@ -189,6 +189,7 @@ def test_route_map_matches_inventory_and_methods(world):
         ("/api/institute/team/<int:booking_id>", ["GET"]),
         ("/api/institute/team/<int:booking_id>", ["POST"]),
         ("/api/institute/training/y4", ["GET"]),
+        ("/api/institute/training/y4/tablet-pin", ["POST"]),
     ]
     feishu = [(rule.rule, sorted(rule.methods - {"OPTIONS", "HEAD"}))
                for rule in rules if rule.rule.startswith("/auth/feishu")]

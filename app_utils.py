@@ -529,7 +529,7 @@ def register_front_desk_guard(app) -> None:
             if request.endpoint in {
                 "auth.login_page", "auth.api_admin_login", "auth.api_admin_logout", "auth.logout",
                 "app_shell.app_assets", "app_shell.api_app_boot", "tools.personal_calendar", "tools.publish_calendar",
-                "app_shell.y4_training", "app_shell.learning", "y4_oral.submit", "y4_oral.mark_step",
+                "app_shell.y4_training", "app_shell.tablet_pin", "app_shell.learning", "y4_oral.submit", "y4_oral.mark_step",
                 "auth.api_account_password",
                 "favicon",
             } or (request.endpoint == "app_shell.app_page" and path.rstrip("/") in ("/app/calendar", "/app/handbook", "/app/journey")):

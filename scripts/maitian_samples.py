@@ -9,8 +9,10 @@ def samples(root):
         f"{n}　示例章节 {n}\n本节仅供测试阅读进度。\n" for n in "一二三四")
     handbook += "附录　家长与学生常见问题\n"
     for who, count in (("家长", 19), ("学生", 7)):
-        handbook += who + "问答　示例\n" + "".join(
-            f"{i}　示例问题 {i}\n示例说明。\n" for i in range(1, count + 1))
+        if who == "学生":
+            handbook += "学生问答\n"
+        handbook += "".join(
+            f"{i}　{who}示例问题 {i}\n示例说明。\n" for i in range(1, count + 1))
     reference = "演示教材\n" + "".join(
         f"第{n}章　示例 {n}\n请测试下一节按钮。\n" for n in "一二三四")
     codes = [f"{group}{i:02}" for group in "ABCDEFGHIJ" for i in range(1, 11)]

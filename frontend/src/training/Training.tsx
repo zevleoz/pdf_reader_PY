@@ -7,6 +7,7 @@ import { useBoot } from "@/lib/boot";
 import OralPractice from "./OralPractice";
 import "./training.css";
 import "./journey.css";
+import FieldGuide from "./FieldGuide";
 
 type Exam = {paper:number;codes:string[];states:Record<string,string>;marks:string[]};
 type Materials = {faq:string;reference:string;oral:string;exam:Exam};
@@ -21,18 +22,22 @@ const faqPath="/handbook?view=questions";
 const api="/api/institute/training/y4";
 
 // Index the supplied text instead of copying its contents into the public JS bundle.
+function readingId(text:string,ref=false) {
+  let hash=0;
+  for(let i=0;i<text.length;i++) hash=(Math.imul(hash,31)+text.charCodeAt(i))>>>0;
+  return (ref?"reference-":"faq-")+hash.toString(16).padStart(8,"0");
+}
+
 function chapters(text:string,ref:boolean):Section[]{
   // Preserve the source text for the same progress IDs as staff_learning.chapter_ids.
   const [intro,...parts]=text.split(/^(?=(?:[一二三四五六七八九十]+|第[一二三四五六七八九十]+章)　.+$)/m);
   return parts.map((part,i)=>{
     const raw=i===0?intro+part:part;
-    let hash=0;
-    for(let j=0;j<raw.length;j++) hash=(Math.imul(hash,31)+raw.charCodeAt(j))>>>0;
     const [heading,...lines]=part.split("\n");
     // The opening L1 responsibility statement belongs above section 1.1.
     if(i===0) lines.unshift(...intro.trim().split("\n").slice(1));
     return {title:heading.replace(/^[^　]+　/,""),body:lines.join("\n").trim(),
-      id:(ref?"reference-":"faq-")+hash.toString(16).padStart(8,"0")};
+      id:readingId(raw,ref)};
   });
 }
 
@@ -66,37 +71,80 @@ function Wheat({stems=5}:{stems?:number}){
   </svg>;
 }
 
-function Questions({text}:{text:string}) {
+function questionGroups(text:string) {
+  const appendix=text.split(/^附录　家长与学生常见问题$/m)[1]||"";
+  const [parents,students=""]=appendix.split(/^学生问答$/m);
+  return [parents,students].map((group,index)=>{
+    const section=index?"学生问答":"家长问答";
+    const questions=group.trim().split(/^(?=\d+　)/m).filter(Boolean).map(item=>{
+      const [heading,...lines]=item.trim().split("\n");
+      const [num,...title]=heading.split("　");
+      return {section,num,title:title.join("　").replace(/^“(.*)”$/,"$1"),body:lines.join("\n"),id:readingId("qa:"+item.trim())};
+    });
+    return {section,questions};
+  });
+}
+
+type Question=ReturnType<typeof questionGroups>[number]["questions"][number];
+
+function QuestionReader({items,study,unread}:{items:Question[];study:Study;unread:number}) {
+  const [review,select]=useState<number>();
+  const next=items.findIndex(item=>!study.marks.includes(item.id));
+  const index=review??next;
+  const item=items[index];
+  const count=items.filter(q=>study.marks.includes(q.id)).length;
+  useEffect(()=>{
+    const heading=document.getElementById("qa-heading");
+    heading?.focus({preventScroll:true});
+    if(heading && heading.getBoundingClientRect().top<0)
+      heading.closest("article")?.scrollIntoView({block:"start"});
+  },[index]);
+  if(!items.length)return <p role="alert">问答未能载入，请刷新页面重试。</p>;
+  if(!item)return <>
+    <h2 id="qa-heading" tabIndex={-1}>已读完全部 {count} 条问答</h2>
+    <div className="learn-page-end">
+      {unread<0?<Unlock action="handbook"/>:<Link className="learn-primary" to={readingPath(false,unread)}>继续阅读第 {unread+1} 节<ArrowRight size={17}/></Link>}
+    </div>
+  </>;
+  return <div className="qa-reader">
+    <div className="learn-progress">{item.section} · 已读 {count} / {items.length}
+      <progress value={count} max={items.length} aria-label="问答阅读进度"/>
+    </div>
+    <h2 id="qa-heading" tabIndex={-1}>{item.title}</h2>
+    <div className="y4-prose">{item.body.split(/\n+/).map((line,i)=><p key={i}>{line}</p>)}</div>
+    <div className="learn-page-end">
+      {index>0&&<button className="qa-prev" disabled={study.pending} onClick={()=>select(index-1)}><ArrowLeft size={16}/>上一条</button>}
+      <div className="fi-read-next"><button className="learn-primary" disabled={study.pending}
+        onClick={()=>review!==undefined?select(undefined):study.toggle(item.id)}>
+        {study.pending?"正在保存…":review!==undefined?"继续阅读":count+1===items.length?"确认已读":"已读，下一条"}<ArrowRight size={17}/>
+      </button></div>
+    </div>
+  </div>;
+}
+
+function Questions({text,quick=false}:{text:string;quick?:boolean}) {
   const [search,setSearch]=useState("");
   const [who,filter]=useState("");
   const term=search.trim().toLowerCase();
-  // The appendix starts with parent questions. Only the student group has a subheading.
-  const appendix=text.split(/^附录　家长与学生常见问题$/m)[1]||"";
-  const [parents,students=""]=appendix.split(/^学生问答$/m);
-  const groups=["家长问答\n"+parents.trim(),"学生问答\n"+students.trim()];
-  const results=groups.map(group=>{
-    const [section,...questions]=group.trim().split(/^(?=\d+　)/m);
-    return {section,questions:questions.filter(q=>section.startsWith(who)&&(section+q).toLowerCase().includes(term))};
-  });
+  const results=questionGroups(text).map(({section,questions})=>({
+    section,questions:questions.filter(q=>quick&&!term ? ["13","16","17","26","27","29"].includes(q.num)
+      : section.startsWith(who)&&(section+q.num+q.title+q.body).toLowerCase().includes(term))
+  }));
   const count=results.reduce((n,g)=>n+g.questions.length,0);
   return <>
-    <h2>现场问答</h2>
+    {quick?<div className="field-faq-title"><h2>现场问答</h2><Link to={faqPath}>全部问答<ArrowRight size={16}/></Link></div>:<h2>现场问答</h2>}
     <div className="y4-search"><Search size={19}/><input type="search" aria-label="搜索问答" value={search}
-      placeholder="搜索问题或回答，如年级、计时" onChange={e=>setSearch(e.target.value)}/>
+      placeholder={quick?"搜索全部问答，如计时、翻译":"搜索问题或回答，如年级、计时"} onChange={e=>setSearch(e.target.value)}/>
       {term&&<button aria-label="清除搜索" onClick={()=>setSearch("")}><X size={17}/></button>}
     </div>
-    <div className="learn-filter">{["","家长","学生"].map(t=><button key={t} aria-pressed={who===t} onClick={()=>filter(t)}>{t||"全部"}</button>)}<span aria-live="polite">{count} 条问答</span></div>
-    {!count && <p>没有找到相关问答。<button className="y4-link" onClick={()=>{setSearch("");filter("")}}>查看全部</button></p>}
+    {!quick&&<div className="learn-filter">{["","家长","学生"].map(t=><button key={t} aria-pressed={who===t} onClick={()=>filter(t)}>{t||"全部"}</button>)}<span aria-live="polite">{count} 条问答</span></div>}
+    {!count && <p>没有找到相关问答。<button className="y4-link" onClick={()=>{setSearch("");filter("")}}>{quick?"返回常见问题":"查看全部"}</button></p>}
     {results.map(({section,questions})=>questions.length>0 && <section key={section} className="y4-faq">
-      <h3>{section.trim()}</h3>
-      {questions.map(q=>{
-        const [heading,...body]=q.trim().split("\n");
-        const [num,...title]=heading.split("　");
-        return <details key={heading}>
-          <summary><small>{num.padStart(2,"0")}</small>{title.join("　").replace(/^“(.*)”$/,"$1")}<ChevronDown size={17}/></summary>
-          <Prose text={body.join("\n")}/>
-        </details>
-      })}
+      {!quick&&<h3>{section.trim()}</h3>}
+      {questions.map(({id,num,title,body})=><details key={id}>
+        <summary><small>{quick?section.slice(0,2):num.padStart(2,"0")}</small>{title}<ChevronDown size={17}/></summary>
+        <Prose text={body}/>
+      </details>)}
     </section>)}
   </>;
 }
@@ -108,6 +156,9 @@ function Book({refBook,sections,study,text,questions}:{refBook:boolean;sections:
   const {learning}=useBoot();
   const navigate=useNavigate();
   const guided=learning && !(refBook?learning.quiz:learning.handbook);
+  const items=useMemo(()=>refBook?[]:questionGroups(text).flatMap(g=>g.questions),[text,refBook]);
+  const qaRead=items.filter(q=>study.marks.includes(q.id)).length;
+  const needsQA=!refBook&&(!items.length||qaRead<items.length);
   const unread=sections.findIndex(s=>!study.marks.includes(s.id));
   const [resume]=useState(()=>guided && unread>=0 ? unread : 0);
   const index=Number(params.get("chapter")??resume);
@@ -136,12 +187,14 @@ function Book({refBook,sections,study,text,questions}:{refBook:boolean;sections:
     if(!done && !(await study.toggle(chapter.id)))return;
     const next=sections.findIndex(s=>s.id!==chapter.id&&!study.marks.includes(s.id));
     if(next>=0)navigate(readingPath(refBook,next));
+    else if(needsQA)navigate(faqPath);
     else requestAnimationFrame(()=>document.querySelector<HTMLButtonElement>(".learn-page-end .fi-action button")?.focus());
   }
   return <>
-    {guided&&!search&&<ReadingIntro reference={refBook} section={unread}><Wheat/></ReadingIntro>}
+    {guided&&!search&&<ReadingIntro reference={refBook} section={unread} questionsLeft={needsQA?items.length-qaRead:0}><Wheat/></ReadingIntro>}
     <div className="learn-book">
     <aside>
+      {!refBook&&learning?.handbook&&<Link to="/handbook" className="learn-back"><ArrowLeft size={16}/>现场速查</Link>}
       {refBook&&!guided&&<Link to="/journey" className="learn-back"><ArrowLeft size={16}/>成长之路</Link>}
       <h1>{title}</h1>
       <div className="learn-progress">已读 {count} / {sections.length} 节 <progress value={count} max={sections.length}/></div>
@@ -149,12 +202,12 @@ function Book({refBook,sections,study,text,questions}:{refBook:boolean;sections:
         <Link key={s.id} to={readingPath(refBook,i)} onClick={()=>find("")} aria-current={!questions&&i===current&&!term?"page":undefined}>
           <span>{no(i+1)}</span>{s.title}{study.marks.includes(s.id)&&<Check aria-label="已读" size={15}/>}
         </Link>)}
-        {!refBook&&<Link to={faqPath} aria-current={questions?"page":undefined} onClick={()=>find("")}><Search size={16}/>现场问答</Link>}
+        {!refBook&&<Link to={faqPath} aria-current={questions?"page":undefined} onClick={()=>find("")}><Search size={16}/>现场问答{guided&&<span>{qaRead}/{items.length}</span>}</Link>}
       </nav>
       <button className="learn-download" onClick={()=>download(text,title)}><ArrowDownToLine size={15}/>下载文字版</button>
     </aside>
     <article tabIndex={-1}>
-      {questions?<Questions text={text}/>:<>
+      {questions?(guided?<QuestionReader items={items} study={study} unread={unread}/>:<Questions text={text}/>):<>
         <div className="learn-tools"><span>第 {current+1} 节　/　共 {sections.length} 节</span>
           <label><Search size={16}/><input value={query} onChange={e=>find(e.target.value)} aria-label="搜索章节正文" type="search" placeholder="搜索全文"/></label>
         </div>
@@ -164,9 +217,11 @@ function Book({refBook,sections,study,text,questions}:{refBook:boolean;sections:
           <h2 id={match===0?"learn-match":undefined}>{chapter.title}</h2>
           <Prose text={chapter.body} match={match}/>
           <div className="learn-page-end">
-            {guided ? unread===-1 ? <Unlock action={refBook?"quiz":"handbook"}/> :
+            {guided ? unread===-1 ? (needsQA
+              ? <Link className="learn-primary" to={faqPath}>继续阅读现场问答<ArrowRight size={17}/></Link>
+              : <Unlock action={refBook?"quiz":"handbook"}/>) :
               <div className="fi-read-next"><button className="learn-primary" disabled={study.pending} onClick={advance}>
-                {study.pending?"正在保存…":done?"继续阅读":count+1===sections.length?"标为已读":"读完本节，继续"}<ArrowRight size={17}/>
+                {study.pending?"正在保存…":done?"继续阅读":count+1===sections.length?(needsQA?"读完本节，进入问答":"标为已读"):"读完本节，继续"}<ArrowRight size={17}/>
               </button></div> : <>
             <button disabled={study.pending} aria-pressed={done} onClick={()=>study.toggle(chapter.id)}>
               <CircleCheck size={17}/>{done?"已读 · 撤销":"标为已读"}</button>
@@ -252,12 +307,14 @@ export default function Training({page}:{page:Page}){
   const [busy,setBusy]=useState(false);
   const [pending,wait]=useState(false);
   const {search}=useLocation();
-  const view=new URLSearchParams(search).get("view");
+  const params=new URLSearchParams(search);
+  const view=params.get("view");
   const active=page!=="calendar";
   const {learning}=useBoot();
   const ready=page==="handbook"&&view==="ready"&&!!learning?.handbook;
   const invite=page==="journey"&&learning?.enrolled===false;
-  const reading=page==="handbook"?!ready:page==="journey"&&!invite&&(view==="book"||learning?.quiz===false);
+  const desk=page==="handbook"&&learning?.handbook&&!view&&!params.has("chapter");
+  const reading=page==="handbook"?!ready&&!desk:page==="journey"&&!invite&&(view==="book"||learning?.quiz===false);
   const testing=page==="journey"&&view==="quiz"&&learning?.quiz!==false;
   const manual=useMemo(()=>chapters((texts?.faq||"").split("附录　家长")[0],false),[texts?.faq]);
   const reference=useMemo(()=>chapters(texts?.reference||"",true),[texts?.reference]);
@@ -296,6 +353,7 @@ export default function Training({page}:{page:Page}){
       <button onClick={()=>{fail("");if(!texts)reload(n=>n+1)}}>{texts?"关闭":"重新加载"}</button></div>}
     {!texts?!error&&<p className="mt-load" role="status">正在载入学习资料…</p>:<>
       {(ready||invite)&&<NextSteps ready={ready} enrolled={!!learning?.enrolled}><Wheat/></NextSteps>}
+      {desk&&<FieldGuide><Questions text={texts.faq} quick/></FieldGuide>}
       {reading&&!(page==="handbook"?manual:reference).length?<p role="alert">暂时无法载入章节，请联系管理员。</p>:reading&&<Book key={page} refBook={page==="journey"} questions={page==="handbook"&&view==="questions"}
         sections={page==="handbook"?manual:reference} study={study} text={page==="handbook"?texts.faq:texts.reference}/>}
       {page==="journey"&&!invite&&!reading&&!testing&&<Journey exam={texts.exam} study={{...study,pending:pending||busy}} refresh={refresh} sections={reference}/>}

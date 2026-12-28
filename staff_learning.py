@@ -38,13 +38,29 @@ def chapter_ids(key):
     if not parts:
         return set()
     parts[0] = intro + parts[0]
+    return {reading_id(key, part) for part in parts}
+
+
+def reading_id(key, text):
+    value = 0
+    units = text.encode("utf-16-le")
+    for i in range(0, len(units), 2):
+        value = (value * 31 + units[i] + 256 * units[i+1]) & 0xffffffff
+    return f"{key}-{value:08x}"
+
+
+def question_ids():
+    """Keep existing chapter marks intact. Each answer has its own content-based mark."""
+    _, _, appendix = book("faq").partition("附录　家长与学生常见问题")
+    groups = re.split(r"^学生问答$", appendix, flags=re.M)
+    if len(groups) != 2:
+        return set()
     ids = set()
-    for part in parts:
-        value = 0
-        units = part.encode("utf-16-le")
-        for i in range(0, len(units), 2):
-            value = (value * 31 + units[i] + 256 * units[i+1]) & 0xffffffff
-        ids.add(f"{key}-{value:08x}")
+    for group in groups:
+        items = re.split(r"^(?=[0-9]+　)", group.strip(), flags=re.M)[1:]
+        if not items:
+            return set()
+        ids.update(reading_id("faq", "qa:" + item.strip()) for item in items)
     return ids
 
 
@@ -110,8 +126,12 @@ def update():
         if action == "handbook":
             if not row:
                 required = chapter_ids("faq")
-                if not required or not required.issubset(progress(s, uid)):
+                marks = set(progress(s, uid))
+                if not required or not required.issubset(marks):
                     return jsonify(error="请读完手册全部章节后再确认"), 409
+                questions = question_ids()
+                if not questions or not questions.issubset(marks):
+                    return jsonify(error="请读完并确认全部家长和学生问答"), 409
                 s.add(LearningAccess(uid=uid))
         elif not row:
             return jsonify(error="请先确认 L1 手册"), 403

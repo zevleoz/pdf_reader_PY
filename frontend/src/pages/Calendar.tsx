@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowRight, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Clock3,
-  Copy, LockKeyhole, LogOut, MapPin, Plus, Sun, Sunrise, Undo2, X } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight,
+  Copy, LockKeyhole, LogOut, Sun, Sunrise, Undo2, X } from "lucide-react";
 import { errorText, getJSON, putJSON } from "@/lib/api";
 import { logout, useBoot } from "@/lib/boot";
 import { addDays, md, parseDay, slotKey, timeRange, wdOf } from "./booking/model";
-import Harvest from "./Harvest";
+import WeekGrid from "./WeekGrid";
 import { PasswordForm } from "./Settings";
 import { Dialog, DialogTrigger, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import "./calendar.css";
@@ -98,38 +98,6 @@ function Brand({name,children,level}: {name:string; level:string; children:React
   </div></header>;
 }
 
-// The overview shows actual occupied hours. Individual possible starts stay distinct in the editor.
-function Timeline({starts, appointments}: {starts:string[]; appointments: CalendarData["meetings"]}) {
-  const bands: {start:number; end:number; title:string; student?:string}[] = [];
-  for (const t of starts) {
-    const start = minutes(t);
-    const tail = bands.at(-1);
-    if (tail && start < tail.end) {
-      tail.end = start + 120;
-      tail.title += "、" + t;
-    } else bands.push({start, end:start+120, title:"可约开始时间 " + t});
-  }
-  for (const a of appointments) {
-    const start = minutes(a.slot.slice(-5));
-    bands.push({start, end:start+120, student:a.student, title:a.student + " " + timeRange(a.slot.slice(-5))});
-  }
-  const ends:number[]=[];
-  const lanes=bands.sort((a,b)=>a.start-b.start).map(b=>{
-    let row=ends.findIndex(end=>end<=b.start);
-    if(row<0) row=ends.length;
-    ends[row]=b.end;
-    return row;
-  });
-  const height=Math.max(1,ends.length)*30;
-  return <span className="mt-track" style={{minHeight:height+16}}>
-    {bands.map((b,i) => <span key={b.start} title={b.title} className={b.student ? "mt-event" : "mt-available"}
-      style={{...(ends.length>1 ? {top:8+lanes[i]*30,height:27,transform:"none"} : {}),left: (b.start-540)/6 + "%", width: (b.end-b.start)/6 + "%"}}>
-      {b.student ? <><LockKeyhole size={12}/>{b.student}</> : <>{clock(b.start)}–{clock(b.end)}</>}
-    </span>)}
-    {!bands.length && <span className="mt-empty"><Plus size={14}/> 添加时段</span>}
-  </span>;
-}
-
 function Planner({initial, submit, live}: {
   live:boolean;
   initial:CalendarData; submit:(changes:Changes)=>Promise<CalendarData>
@@ -137,19 +105,26 @@ function Planner({initial, submit, live}: {
   const [data,setData] = useState(initial);
   const [draft,setDraft] = useState(() => toDraft(initial));
   const {office,days,interval} = draft;
-  const [drag,setDrag] = useState<{id:number;from:number;to:number;open:boolean}>();
-
+  const [drag,setDrag] = useState(false);
+  const [touchDrag,setTouchDrag] = useState(false);
+  useEffect(()=>{if(!live)setTouchDrag(false)},[live]);
+  const dayDialog = useRef<HTMLDialogElement>(null);
   const [history,setHistory] = useState<Draft[]>([]);
   const [week,setWeek] = useState(0);
   const [day,setDay] = useState(0);
-  const [overview,setOverview] = useState(false);
   const [saving,setSaving] = useState(false);
   const [error,setError] = useState("");
   const [message,setMessage] = useState("");
+  const head=useRef<HTMLDivElement>(null);
+  const [headVisible,setHeadVisible]=useState(true);
+  useEffect(()=>{
+    const observer=new IntersectionObserver(([entry])=>setHeadVisible(entry.intersectionRatio>.6),{threshold:.6});
+    observer.observe(head.current!);
+    return ()=>observer.disconnect();
+  },[]);
   const copyDialog = useRef<HTMLDialogElement>(null);
   const [targets,setTargets] = useState<string[]>([]);
   const [copyWeek,setCopyWeek] = useState(false);
-  const work = useRef<HTMLDivElement>(null);
   const dates = Array.from({length:Math.min(7,days-week*7)},(_,i) => addDays(data.today,1+week*7+i));
   const focus = dates[day];
   const until = addDays(data.today,days);
@@ -159,60 +134,20 @@ function Planner({initial, submit, live}: {
     data.availability.some(k => !draft.selected.has(k));
   const closed = new Set(data.closures[office] || []);
   // Preview the new spacing before saving. Session duration stays at two hours.
-  const locked = new Set(data.meetings.flatMap(m => data.slots
-    .filter(t => Math.abs(minutes(t)-minutes(m.slot.slice(-5))) < interval)
-    .map(t => slotKey(m.slot.slice(0,10), t))));
-  const editable = (k:string) => !closed.has(k) && !locked.has(k);
-  function rangeSelection(range:typeof drag) {
-    const next = new Set(draft.selected);
-    if (!range) return next;
-    for (let i=Math.min(range.from,range.to);i<=Math.max(range.from,range.to);i++) {
-      const key=slotKey(focus,data.slots[i]);
-      if (editable(key)) range.open ? next.add(key) : next.delete(key);
+  const blocked = new Map<string,CalendarData["meetings"][number]>();
+  for(const m of data.meetings) {
+    const date=m.slot.slice(0,10);
+    for(const t of data.slots) {
+      const k=slotKey(date,t);
+      if(Math.abs(minutes(t)-minutes(m.slot.slice(-5)))<interval && (!blocked.has(k)||m.slot===k))
+        blocked.set(k,m);
     }
-    return next;
   }
-  function beginDrag(e:React.PointerEvent<HTMLButtonElement>,start:string,open:boolean) {
-    if (!e.isPrimary || e.button!==0 || drag) return;
-    const from=data.slots.indexOf(start);
-    const range={id:e.pointerId,from,to:from,open};
-    // Freeze the hit areas so live updates cannot shift a drag to a different row.
-    const cells=Array.from(work.current!.querySelectorAll<HTMLElement>("[data-start]"),
-      el=>({rect:el.getBoundingClientRect(),index:data.slots.indexOf(el.dataset.start || "")}));
-    // Keep the live endpoint independent of React's batched pointer events.
-    const events=new AbortController();
-    const track=(event:PointerEvent)=>{
-      if (event.pointerId!==range.id) return;
-      const cell=cells.find(({rect:r})=>{
-        return event.clientX>=r.left && event.clientX<=r.right &&
-          event.clientY>=r.top && event.clientY<=r.bottom;
-      });
-      const to=cell?.index ?? -1;
-      if (to>=0 && to!==range.to) {
-        range.to=to;
-        setDrag({...range});
-      }
-    };
-    const stop=()=>{
-      events.abort();
-      setDrag(undefined);
-    };
-    const finish=(event:PointerEvent)=>{
-      if(event.pointerId!==range.id) return;
-      track(event);
-      update({selected:rangeSelection(range)});
-      stop();
-    };
-    const options={capture:true,signal:events.signal};
-    window.addEventListener("pointermove",track,options);
-    window.addEventListener("pointerup",finish,options);
-    window.addEventListener("pointercancel",stop,options);
-    window.addEventListener("blur",stop,{signal:events.signal});
-    setDrag({...range});
-  }
-  const selected = rangeSelection(drag);
+  const editable = (k:string) => !closed.has(k) && !blocked.has(k);
+  const selected=draft.selected;
   const appointments = (date:string) => data.meetings.filter(m => m.slot.startsWith(date));
   const enabled = (d:string) => data.slots.filter(t => editable(slotKey(d,t)) && selected.has(slotKey(d,t)));
+  const weekCount=dates.reduce((total,d)=>total+enabled(d).length,0);
   const sessions = appointments(focus);
   const first = dates[0], last = dates[dates.length-1];
   const lastName = last.slice(0,7) === first.slice(0,7) ? parseDay(last).getDate()+"日" : dayName(last);
@@ -229,12 +164,14 @@ function Planner({initial, submit, live}: {
     if (!live || dirty || saving || drag) return;
     let stopped = false, loading = false;
     async function refresh() {
-      if (document.hidden || loading) return;
+      if (document.hidden || loading || dayDialog.current?.open || copyDialog.current?.open) return;
       loading = true;
       try {
         const current = await getJSON<CalendarData>(endpoint);
         if (stopped) return;
         if (current.today !== data.today || current.revision !== data.revision) {
+          dayDialog.current?.close();
+          copyDialog.current?.close();
           setDraft(toDraft(current));
           setHistory([]);
           setWeek(0);
@@ -255,15 +192,16 @@ function Planner({initial, submit, live}: {
       window.removeEventListener("focus",refresh);
       document.removeEventListener("visibilitychange",refresh);
     };
-  }, [live, dirty, saving, data.today, data.revision, !!drag]);
+  }, [live, dirty, saving, data.today, data.revision, drag]);
 
   function go(index:number) {
-    setDrag(undefined);
+    setDrag(false);
     setWeek(Math.floor(index/7));
     setDay(index%7);
-    setOverview(false);
   }
   function update(change: Partial<Draft>) {
+    if(change.selected && Object.keys(change).length===1 && change.selected.size===selected.size &&
+       [...selected].every(k=>change.selected!.has(k)))return;
     setHistory(h => [...h.slice(-39),draft]);
     setDraft({...draft,...change});
     setError(""); setMessage("");
@@ -275,6 +213,28 @@ function Planner({initial, submit, live}: {
     if (week*7+day >= prev.days) go(0);
     setDraft(prev); setHistory(history.slice(0,-1));
     setError(""); setMessage("");
+  }
+  useEffect(()=>{
+    if (!live || drag || saving || !history.length) return;
+    const handle=(e:KeyboardEvent)=>{
+      if((e.metaKey||e.ctrlKey)&&!e.shiftKey&&e.key.toLowerCase()==="z"&&!document.querySelector("dialog[open]")){
+        e.preventDefault();
+        undo();
+      }
+    };
+    window.addEventListener("keydown",handle);
+    return ()=>window.removeEventListener("keydown",handle);
+  },[live,drag,saving,history,week,day]);
+
+  function openDay(index:number) {
+    go(index);
+    dayDialog.current?.showModal();
+  }
+  function showCopy(previous:boolean) {
+    dayDialog.current?.close();
+    setCopyWeek(previous);
+    setTargets([]);
+    copyDialog.current?.showModal();
   }
   function toggle(keys:string[]) {
     const available = keys.filter(editable);
@@ -308,7 +268,7 @@ function Planner({initial, submit, live}: {
   }
   function group(morning:boolean) {
     const times = data.slots.filter(t => (t < "12:00") === morning);
-    const choices = times.filter(t => !locked.has(slotKey(focus,t)));
+    const choices = times.filter(t => !blocked.has(slotKey(focus,t)));
     const keys = choices.map(t => slotKey(focus,t)).filter(editable);
     const all = keys.every(k => selected.has(k));
     const meetings = sessions.filter(m => (m.slot.slice(-5) < "12:00") === morning);
@@ -321,8 +281,7 @@ function Planner({initial, submit, live}: {
       <div className="mt-times">{choices.map(t => {
         const k = slotKey(focus,t), blocked = closed.has(k), on = !blocked && selected.has(k);
         return <button key={k} className="mt-time" aria-pressed={on} disabled={blocked} data-start={t}
-          onPointerDown={e=>beginDrag(e,t,!on)}
-          onClick={e=>{if (e.detail===0) toggle([k])}}
+          onClick={()=>toggle([k])}
           aria-label={dayName(focus)+" "+timeRange(t)+(blocked ? " 办公室休息" : on ? " 可约" : " 未开放")}>
           {on && <Check size={14} strokeWidth={2.5}/>} {timeRange(t)}
         </button>;
@@ -330,82 +289,65 @@ function Planner({initial, submit, live}: {
       {keys.length < choices.length && <small>划线时段为办公室休息时间</small>}
     </section>;
   }
+  const published=new Set(data.availability);
+  const added=active.filter(k=>!published.has(k)).length;
+  const removed=data.availability.filter(k=>!selected.has(k)||k.slice(0,10)>until).length;
+  const summary=[added&&"新增 "+added,removed&&"取消 "+removed].filter(Boolean).join(" · ");
+  const saveButton=<button className="mt-submit" disabled={saving||!dirty||drag} onClick={save}>
+    {saving?"保存中…":dirty?<>保存排班<ArrowRight size={17}/></>:<><Check size={16}/>已保存</>}
+  </button>;
+  const undoButton=<button className="mt-undo" disabled={!history.length||saving||drag} onClick={undo} title="撤销上一步 (⌘ / Ctrl + Z)"><Undo2 size={15}/>撤销</button>;
   return <>
-    <main>
+    <main className="mt-planner">
       <fieldset disabled={saving}>
-        <div className="mt-hero"><Harvest/><div className="mt-wrap">
-          <h1>My availability</h1>
-          <div className="mt-prefs">
-            <label><MapPin size={16}/>{data.offices.find(o=>o.id===office)?.name}办公室<ChevronDown size={14}/>
-              <select aria-label="所在办公室" value={office} onChange={e=>{
-                const id=Number(e.target.value);
-                if (id !== office) update({office:id,selected:new Set(id===data.office_id?data.availability:[])});
-              }}>{data.offices.map(o=><option value={o.id} key={o.id}>{o.name}</option>)}</select>
-            </label>
-            <label><CalendarDays size={16}/>提前开放 {period(days)}<ChevronDown size={14}/>
-              <select aria-label="提前开放" value={days} onChange={e=>update({days:Number(e.target.value)})}>
-                {periods.map(n=><option key={n} value={n}>{period(n)}</option>)}
-              </select>
-            </label>
-            <span>至 {dayName(until)}</span>
-          </div>
-        </div></div>
         <div className="mt-wrap">
-          <div className="mt-rules">
-            <div>
-              <label className="mt-spacing">接待间隔
-                <select aria-label="接待间隔" value={interval} onChange={e=>update({interval:Number(e.target.value)})}>
-                  {[120,90,60,30].map(n=><option key={n} value={n}>{n===120?"2 小时 · 不重叠":n+" 分钟"}</option>)}
+          <div className="mt-head" ref={head}>
+            <h1>My availability</h1>
+            <div className="mt-prefs">
+              <label>办公室<strong>{data.offices.find(o=>o.id===office)?.name}<ChevronDown size={14}/></strong>
+                <select aria-label="所在办公室" value={office} onChange={e=>{
+                  const id=Number(e.target.value);
+                  if(id!==office)update({office:id,selected:new Set(id===data.office_id?data.availability:[])});
+                }}>{data.offices.map(o=><option value={o.id} key={o.id}>{o.name}</option>)}</select>
+              </label>
+              <label title={"开放至 "+dayName(until)}>提前开放<strong>{period(days)}<ChevronDown size={14}/></strong>
+                <select aria-label="提前开放" value={days} onChange={e=>update({days:Number(e.target.value)})}>
+                  {periods.map(n=><option key={n} value={n}>{period(n)} · 至 {dayName(addDays(data.today,n))}</option>)}
                 </select>
               </label>
-              <p>每场 2 小时。13:00 开始第一场，最早 {clock(780+interval)} 接待下一位。{interval<120 && <b>两场会重叠。</b>}</p>
+              <label title="同一老师接待两位学生的最短开场间隔">接待间隔<strong>{interval} 分钟<ChevronDown size={14}/></strong>
+                <select aria-label="接待间隔" value={interval} onChange={e=>update({interval:Number(e.target.value)})}>
+                  {[120,90,60,30].map(n=><option key={n} value={n}>{n} 分钟 · {n===120?"不重叠":"可重叠"}</option>)}
+                </select>
+              </label>
             </div>
+            {saveButton}
           </div>
+          {interval<120&&<p className="mt-note">每场仍为 2 小时。若 13:00 接待第一位，最早可在 {clock(780+interval)} 接待下一位，两场会重叠。</p>}
           {moving && <p className="mt-warning">保存后将收回原办公室的时段，请为新办公室重新排班。已有预约请先联系管理员改派。</p>}
           {selected.size > active.length && <p className="mt-warning">保存后将收回开放周期外的 {selected.size-active.length} 个开始时间。</p>}
-          <div ref={work} className="mt-work">
-            <section className="mt-week" aria-label="每周排班">
-              <div className="mt-nav">
-                <button aria-label="上一周" disabled={!week} onClick={()=>go((week-1)*7)}><ChevronLeft size={18}/></button>
-                <h2>{weekLabel}</h2>
-                <button aria-label="下一周" disabled={(week+1)*7>=days} onClick={()=>go((week+1)*7)}><ChevronRight size={18}/></button>
-                {!!week && <button className="mt-copy" onClick={()=>{setCopyWeek(true);copyDialog.current?.showModal()}}><Copy size={15}/>沿用前一周</button>}
-                {!week && <span className="mt-zone"><Clock3 size={14}/> 北京时间</span>}
+          <div className="mt-work">
+            <div className="mt-weekbar" data-touch={touchDrag}>
+              <h2>{weekLabel}</h2>
+              <div className="mt-arrows">
+                <button aria-label="上一周" disabled={!week} onClick={()=>go((week-1)*7)}><ChevronLeft size={17}/></button>
+                <button aria-label="下一周" disabled={(week+1)*7>=days} onClick={()=>go((week+1)*7)}><ChevronRight size={17}/></button>
               </div>
-              <div className="mt-days">{dates.map((d,i)=><button key={d} aria-pressed={day===i} onClick={()=>go(week*7+i)}>
-                {wdOf(d)}<b>{parseDay(d).getDate()}</b>
-                <span>{!!enabled(d).length&&<i/>}{!!appointments(d).length&&<i className="rose"/>}</span>
-              </button>)}</div>
-              <div className="mt-guide"><span><i/>可约范围</span><span><i className="rose"/>已预约</span>
-                <span className="mt-desktop">点击日期编辑当天排班</span>
-                <button aria-expanded={overview} onClick={()=>setOverview(!overview)}>{overview?"收起":"查看"}周排班 <ChevronDown size={14}/></button>
+              <div className="mt-key">
+                <span><i className="is-open"/>可约</span><span><i className="is-booked"/>已预约</span>
+                <span><i/>未开放</span>
+                {!!closed.size&&<span><i className="is-closed"/>休息</span>}
+                <button aria-pressed={touchDrag} className="mt-touch" onClick={()=>setTouchDrag(!touchDrag)}>{touchDrag?"完成":"拖选"}</button>
               </div>
-              <div className="mt-chart" data-open={overview}>
-                <div className="mt-axis"><span>日期</span><div>{["09","11","13","15","17","19"].map(t=><span key={t}>{t}:00</span>)}</div></div>
-                {dates.map((d,i)=>{
-                  const starts=enabled(d), booked=appointments(d);
-                  return <button className="mt-row" key={d} aria-pressed={day===i}
-                    aria-label={dayName(d)+" "+wdOf(d)+"，"+starts.length+" 个开始时间可约，"+booked.length+" 场已预约"}
-                    onClick={()=>go(week*7+i)}>
-                    <span className="mt-date"><b>{parseDay(d).getDate()}</b>{wdOf(d)}</span>
-                    <Timeline starts={starts} appointments={booked}/><ChevronRight size={15}/>
-                  </button>;
-                })}
-              </div>
-            </section>
-            <section className="mt-editor" aria-label="编辑当天排班">
-              <div className="mt-ed-title"><h2>{dayName(focus)} <span>{wdOf(focus)}</span></h2>
-                <button className="mt-copy" onClick={()=>{setCopyWeek(false);setTargets([]);copyDialog.current?.showModal()}}><Copy size={15}/>复制到其他天</button>
-              </div>
-              <p>点击或拖选时段，从已选时段拖动可取消。</p>
-              <div className="mt-groups" key={focus}>{group(true)}{group(false)}</div>
-              <div className="mt-bottom">
-                <span>已开放 <b>{enabled(focus).length}</b> 个开始时间</span>
-                <button onClick={()=>toggle(data.slots.map(t=>slotKey(focus,t)))} disabled={!data.slots.some(t=>editable(slotKey(focus,t)))}>
-                  {enabled(focus).length===data.slots.filter(t=>editable(slotKey(focus,t))).length?"清空全天":"开放全天"}
-                </button>
-              </div>
-            </section>
+            </div>
+            <WeekGrid key={dates.join()} dates={dates} slots={data.slots} selected={selected} closed={closed} blocked={blocked}
+              live={live} touchDrag={touchDrag} saving={saving} onDrag={setDrag} openDay={col=>openDay(week*7+col)}
+              onSelect={next=>update({selected:next})}/>
+            <div className="mt-tools">
+              <strong>本周 {weekCount} 个可约开始时间</strong>
+              {!!week&&<button className="mt-copy" onClick={()=>showCopy(true)}><Copy size={15}/>沿用前一周</button>}
+              {!dirty&&undoButton}
+            </div>
           </div>
           <section className="mt-agenda">
             <h2>我的预约 <span>{data.meetings.length}</span></h2>
@@ -413,7 +355,7 @@ function Planner({initial, submit, live}: {
               const date=m.slot.slice(0,10), index=Math.round((+parseDay(date)- +parseDay(data.today))/86400000)-1;
               const canJump=index>=0 && index<days;
               return <button key={m.slot} disabled={!canJump} onClick={()=>{
-                go(index); work.current?.scrollIntoView({block:"start"});
+                openDay(index);
               }}><span className="mt-badge">{m.student.slice(0,1)}</span><span><strong>{m.student}</strong> · {m.office}
                 <small>{md(date)} {wdOf(date)}　{timeRange(m.slot.slice(-5))}</small></span>
                 {canJump && <ArrowRight size={16}/>}</button>;
@@ -421,15 +363,30 @@ function Planner({initial, submit, live}: {
           </section>
         </div>
       </fieldset>
-      <footer className="mt-save" data-dirty={dirty}>
+      <footer className="mt-save" data-dirty={dirty} data-top={headVisible}>
         <div className="mt-wrap">
           {error && <div role="alert">{error} <button onClick={()=>location.reload()}>重新载入</button></div>}
-          <span role="status">{dirty ? "有未保存的修改" : <><Check size={16}/>{message || "排班已保存"}</>}</span>
-          {dirty && history.length>0 && <button disabled={saving} onClick={undo}><Undo2 size={15}/>撤销</button>}
-          {dirty && <button className="mt-submit" disabled={saving} onClick={save}>{saving?"保存中…":"保存排班"}</button>}
+          <span role="status">{dirty?(summary?summary+" · 未保存":"有未保存的修改"):message}</span>
+          {dirty&&<>{undoButton}{!headVisible&&saveButton}</>}
         </div>
       </footer>
     </main>
+    <dialog ref={dayDialog} aria-labelledby="mt-day-title">
+      <h2 id="mt-day-title">{dayName(focus)} {wdOf(focus)}
+        <button aria-label="关闭" onClick={()=>dayDialog.current?.close()}><X size={18}/></button>
+      </h2>
+      <div className="mt-day-actions">
+        <button className="mt-copy" onClick={()=>showCopy(false)}><Copy size={15}/>复制到其他天</button>
+        <button onClick={()=>toggle(data.slots.map(t=>slotKey(focus,t)))} disabled={!data.slots.some(t=>editable(slotKey(focus,t)))}>
+          {enabled(focus).length===data.slots.filter(t=>editable(slotKey(focus,t))).length?"清空全天":"开放全天"}
+        </button>
+      </div>
+      {group(true)}{group(false)}
+      <div className="mt-day-actions">
+        <span>已选 {enabled(focus).length} 个开始时间</span>
+        <button className="mt-submit" onClick={()=>dayDialog.current?.close()}>返回周排班</button>
+      </div>
+    </dialog>
     <dialog ref={copyDialog} aria-labelledby="mt-copy-title">
       <h2 id="mt-copy-title">{copyWeek ? "沿用前一周" : "复制 " + dayName(focus) + " 的排班"}
         <button aria-label="关闭" onClick={()=>copyDialog.current?.close()}><X size={18}/></button>

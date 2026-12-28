@@ -39,3 +39,12 @@
   .learn .fi-intro:has(.fi-action) .learn-field {display:none}
   .fi-nav > span[aria-disabled] svg {width:12px}
 }
+.learn .qa-reader .qa-prev {background:transparent;padding:0;min-height:48px}
+.learn .qa-reader .learn-page-end {gap:12px;flex-wrap:wrap}
+.learn .qa-reader .learn-progress {font-size:15px;margin-bottom:22px}
+.learn #qa-heading:focus {outline:none}
+.learn .learn-index a span:last-child {margin-left:auto}
+@media(max-width:830px) {
+  .learn-book:has(#qa-heading) article {order:-1;padding-bottom:20px;border-bottom:1px solid var(--line)}
+  .learn .qa-reader .learn-primary {padding:0 12px;gap:8px}
+}

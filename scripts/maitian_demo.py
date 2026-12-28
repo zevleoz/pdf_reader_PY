@@ -4,7 +4,9 @@ Local disposable fixture only. Restart to reset. Use a private browser window
 for a second simultaneous role. Never mount this launcher on a public server.
 """
 from datetime import datetime, timedelta
+import json
 import os
+from threading import Lock
 from pathlib import Path
 import secrets
 import sys
@@ -13,6 +15,8 @@ from tempfile import TemporaryDirectory
 HOST = "127.0.0.1"
 PORT = 5186
 ORIGIN = f"http://{HOST}:{PORT}"
+REVIEW = Path(__file__).resolve().parents[4] / "output" / "maitian-l2-review.html"
+NOTES = REVIEW.with_name("maitian-l2-36-feedback.json")
 
 
 def isolate(directory):
@@ -21,7 +25,8 @@ def isolate(directory):
     os.environ.clear()
     os.environ.update(PATH=path, HOME=directory, TMPDIR=directory,
                       DATABASE_URL=f"sqlite:///{directory}/demo.db",
-                      SECRET_KEY=secrets.token_hex(32), PYTHON_DOTENV_DISABLED="1")
+                      SECRET_KEY=secrets.token_hex(32), PYTHON_DOTENV_DISABLED="1",
+                      Y4_TABLET_PIN="123456（演示）")
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     os.chdir(directory)
     from scripts.maitian_samples import configure_demo
@@ -63,7 +68,7 @@ def seed():
         loc = office["id"]
         teachers = []
         for index, name in enumerate(names):
-            uid = account(name, "L2" if index else "L1", office["name"] + " · My availability")
+            uid = account(name, "L2" if index else "L1", office["name"] + (" · My availability" if index else " · L1 手册与 L2 成长之路"))
             teachers.append(uid)
             slots = [f"{today + timedelta(days=i)}|{slot}"
                      for i in range(1, 15) if (i + index) % 7 not in (0, 6)
@@ -87,12 +92,13 @@ def seed():
              for t in ("13:00","13:30","14:00","14:30","15:00","15:30")]
     institute.publish(admin, dict(today=str(today), days=14, office_id=sh,
                                   revision=0, availability=times))
+    account("新老师", "L1", "首次入门 · 阅读手册与全部现场问答")
     return roles
 
 
 PAGE = """<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>麦田 Family Institute · 预约体验</title>
+<title>麦田 Family Institute · 员工体验</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#fcfaf5;color:#292622;
 font:15px/1.55 -apple-system,"PingFang SC",system-ui,sans-serif}
@@ -108,8 +114,9 @@ header strong{font-size:18px}header small{color:#2b6252}
 button:focus-visible,a:focus-visible{outline:2px solid #226153}
 </style><main>
 <header><strong>麦田 Family Institute</strong><small>本机试用</small></header>
-<h1>从预约到分配</h1>
-<p>先以家长身份在上海约一场测评，再用 L3 进入「待分配」选择老师。切换到这位老师，即可核对个人日历。</p>
+<h1>麦田员工工作区</h1>
+<p>选 L1 体验手册、成长路径与测验。选 L3 查看团队排班或口试阅卷。</p>
+{% if review %}<a href="/demo/review"><b>审题</b><span><strong>L2 分级简答题 · 36 题</strong><small>逐题写反馈，保存在本机，重启后保留</small></span>→</a>{% endif %}
 <form method="post">
 <button name="id" value="0"><b>家长</b><span><strong>提交预约</strong><small>已填入虚构信息，只需选择办公室和时间</small></span>→</button>
 {% for id, (level, name, description) in roles.items() %}
@@ -138,15 +145,47 @@ def build_demo():
     # The local reviewer needs the entire course, independent of staff onboarding.
     from staff_learning import LearningAccess
     with db.Session(db.engine) as s:
-        for uid, (level, *_) in roles.items():
-            if level == "L1":
+        for uid, (level, name, _) in roles.items():
+            if level == "L1" and name != "新老师":
                 s.add(LearningAccess(uid=uid, enrolled=datetime.utcnow(), quiz=datetime.utcnow()))
         s.commit()
+
+    # The local reviewer and their notes are intentionally outside the app and demo DB.
+    if REVIEW.is_file():
+        notes_lock = Lock()
+
+        @demo.get("/demo/review")
+        def review():
+            return Response(REVIEW.read_bytes(), mimetype="text/html", headers={"Cache-Control":"no-store"})
+
+        @demo.route("/demo/review/notes", methods=["GET", "PUT"])
+        def review_notes():
+            if request.method == "PUT":
+                if request.headers.get("Origin") != ORIGIN:
+                    abort(403)
+                if not request.content_length or request.content_length > 256_000:
+                    abort(413)
+                data = request.get_json()
+                if (not isinstance(data, dict) or data.get("num") not in [f"{i:02d}" for i in range(1,37)]
+                        or not isinstance(data.get("value"), str)):
+                    abort(400)
+            with notes_lock:
+                notes = json.loads(NOTES.read_text()) if NOTES.exists() else {}
+                if request.method == "PUT":
+                    if data["value"].strip():
+                        notes[data["num"]] = data["value"]
+                    else:
+                        notes.pop(data["num"], None)
+                    tmp = NOTES.with_suffix(".tmp")
+                    tmp.write_text(json.dumps(notes, ensure_ascii=False, indent=2, sort_keys=True))
+                    tmp.replace(NOTES)
+                    return "", 204
+                return notes, 200, {"Cache-Control":"no-store"}
 
     @demo.route("/demo", methods=["GET", "POST"])
     def choose():
         if request.method == "GET":
-            return render_template_string(PAGE, roles=roles)
+            return render_template_string(PAGE, roles=roles, review=REVIEW.is_file())
         uid = request.form.get("id", type=int)
         if uid == -1:
             session.clear()
@@ -157,7 +196,7 @@ def build_demo():
         if uid not in roles:
             abort(400)
         start_staff_session(db.get_user_by_id(uid))
-        return redirect("/app/calendar" if roles[uid][0] in ("L1","L2") else "/app/institute")
+        return redirect({"L1": "/app/handbook", "L2": "/app/calendar"}.get(roles[uid][0], "/app/institute"))
 
     @demo.after_request
     @app.after_request
@@ -180,7 +219,12 @@ def build_demo():
             z-index:9999;background:#25473f;color:white;font:12px system-ui;
             padding:7px 3px;writing-mode:vertical-rl;border-radius:5px 0 0 5px;
             text-decoration:none">切换身份</a>"""
-            response.set_data(response.get_data(as_text=True).replace("</body>", link + "</body>"))
+            html = response.get_data(as_text=True)
+            if request.path.startswith("/app/"):
+                link = '<a href="/demo" style="display:block;text-align:center;padding:14px;color:#25473f">切换试用身份</a>'
+            if REVIEW.is_file() and request.path.startswith("/app/"):
+                html = html.replace("</head>", '<meta name="local-quiz-review" content="/demo/review"></head>')
+            response.set_data(html.replace("</body>", link + "</body>"))
         return response
 
     def local(environ, start_response):

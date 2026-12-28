@@ -7,7 +7,7 @@ import "./learning.css";
 
 const api = "/api/institute/learning";
 const destinations = {
-  handbook: [ "我已读完并理解 L1 手册", "/app/handbook?view=ready" ],
+  handbook: [ "我已读完并理解 L1 手册和问答", "/app/handbook?view=ready" ],
   enroll: [ "我想报名成为 L2", "/app/journey" ],
   quiz: [ "已读完教材，进入测验", "/app/journey?view=quiz" ],
 };
@@ -62,7 +62,7 @@ export function HomeChoice({learning}:{learning:Learning}) {
     <span role="status">{status}</span>
     <label title="设置登录首页"><House size={16}/><span><span>登录</span>首页</span><ChevronDown size={13}/>
       <select aria-label="登录首页" disabled={busy} value={home} onChange={e=>save(e.target.value as Learning["home"])}>
-        <option value="handbook">L1 手册</option>
+        <option value="handbook">L1 手册与速查</option>
         <option value="calendar">My availability</option>
         {learning.enrolled && <option value="journey">L2 成长之路</option>}
       </select>
@@ -89,6 +89,7 @@ export function NextSteps({ready, enrolled, children}:{ready:boolean;enrolled:bo
         {enrolled ? <Link className="learn-primary" to="/journey">继续 L2 学习<ArrowRight size={18}/></Link> : <Unlock action="enroll"/>}
       </section>
     </div>
+    {ready && <Link className="learn-book-link" to="/handbook">打开 L1 现场速查与手册<ArrowRight size={16}/></Link>}
     {!ready && <div className="learn-list">
       <div className="learn-step"><em>01</em><div><h3>L2 测评解读须知</h3><p>逐节保存阅读进度</p></div><span>报名后开放</span><LockKeyhole size={16}/></div>
       <div className="learn-step"><em>02</em><div><h3>L2 认证测验</h3><p>逐题录音，提交给带教复核</p></div><span>读完后开放</span><LockKeyhole size={16}/></div>
@@ -97,12 +98,14 @@ export function NextSteps({ready, enrolled, children}:{ready:boolean;enrolled:bo
   </>;
 }
 
-export function ReadingIntro({reference, section, children}:{reference:boolean;section:number;children:ReactNode}) {
+export function ReadingIntro({reference, section, questionsLeft, children}:{reference:boolean;section:number;questionsLeft:number;children:ReactNode}) {
+  const inQA=section<0&&questionsLeft>0;
   return <div className="learn-hero fi-intro">
     <div>
-      <h2>{section < 0 ? "全部章节已读完" : reference ? "开始 L2 学习" : "从 L1 手册开始"}</h2>
-      <p>{reference ? "读完全部章节后，即可参加 L2 认证测验。" : "逐节阅读并确认理解后，即可设置排班或报名 L2。"}</p>
-      {section < 0 ? <Unlock action={reference ? "quiz" : "handbook"}/> :
+      <h2>{inQA ? "继续阅读现场问答" : section < 0 ? "全部章节已读完" : reference ? "开始 L2 学习" : "从 L1 手册开始"}</h2>
+      <p>{reference ? "读完全部章节后，即可参加 L2 认证测验。" : inQA ? "还有 "+questionsLeft+" 条问答未读，进度已保存。" : "读完手册和全部家长、学生问答，确认后即可设置排班或报名 L2。"}</p>
+      {inQA ? <Link className="learn-primary" to="/handbook?view=questions">继续阅读<ArrowRight size={18}/></Link> :
+        section < 0 ? <Unlock action={reference ? "quiz" : "handbook"}/> :
         <Link className="learn-primary" to={(reference ? "/journey?view=book&" : "/handbook?")+"chapter="+section}>
           {section === 0 ? "开始阅读" : "继续阅读第 "+(section+1)+" 节"}<ArrowRight size={18}/>
         </Link>}

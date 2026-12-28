@@ -68,6 +68,18 @@ def exercise(browser, width, height, output):
                 page.locator(".fi-intro a:has-text('继续阅读第 2 节')").click()
             page.locator(f".learn-progress progress[value='{i}']").wait_for()
             click(".fi-read-next button")
+        if urlsplit(page.url).path == "/app/handbook":
+            page.wait_for_url(ORIGIN + "/app/handbook?view=questions")
+            count = int(page.locator(".qa-reader progress").get_attribute("max"))
+            assert count == 26
+            for index in range(count):
+                mark = page.locator(f".qa-reader progress[value='{index}']")
+                mark.wait_for()
+                if index == 2:
+                    page.reload()
+                    mark.wait_for()
+                assert not page.locator(".fi-action").count()
+                click(".qa-reader .fi-read-next button")
         page.locator(".learn-page-end .fi-action button").wait_for()
 
     def fits(selector):
@@ -142,7 +154,7 @@ def exercise(browser, width, height, output):
     page.locator(".learn-exam h1").wait_for()
     assert page.locator(".mt-user small").inner_text() == "L1"
     page.locator(".fi-home select").select_option("journey")
-    page.get_by_text("已保存", exact=True).wait_for()
+    page.locator(".fi-home").get_by_text("已保存", exact=True).wait_for()
     reopen("/app/journey")
     page.locator(".learn-journey").wait_for()
     go("/logout")

@@ -2,6 +2,7 @@
 /api/app/boot 返回当前账号、可见范围、导航和平台卡片。"""
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -55,6 +56,20 @@ def render_app_page():
 def y4_training():
     """Private keys, other questions and recordings must never enter learner responses."""
     response = jsonify(staff_learning.training())
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@bp.post("/api/institute/training/y4/tablet-pin")
+@app_utils.role_required("L1")
+@_csrf_required
+def tablet_pin():
+    if not staff_learning.access()["handbook"]:
+        return jsonify(error="请先读完并确认 L1 手册"), 403
+    pin = os.environ.get("Y4_TABLET_PIN", "").strip()
+    if not pin:
+        return jsonify(error="暂未设置平板密码，请联系管理员。"), 503
+    response = jsonify(pin=pin)
     response.headers["Cache-Control"] = "private, no-store"
     return response
 

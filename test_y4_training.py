@@ -34,3 +34,21 @@ def test_y4_training_access(site):
         if role != "admin":
             assert client.get("/api/institute/team").status_code == 403
             assert client.get("/app/institute").status_code == 403
+
+
+def test_tablet_pin_is_explicit_and_private(site, monkeypatch):
+    path = URL + "/tablet-pin"
+    monkeypatch.setenv("Y4_TABLET_PIN", "032187")
+    assert site.test_client().post(path).status_code == 401
+    for role in ("L1", "L2", "viewer"):
+        db.create_user("tablet_" + role, "test", role, office_id=db.get_default_location_id())
+        assert login(site, "tablet_" + role).post(path).status_code == 403
+    client = login(site, "tablet_L1", trained=True)
+    assert client.post(path, headers={"X-CSRF-Token": ""}).status_code == 403
+    for public in (URL, "/api/app/boot", "/app/handbook"):
+        assert b"032187" not in client.get(public).data
+    result = client.post(path)
+    assert result.json == {"pin": "032187"}
+    assert result.cache_control.no_store and result.cache_control.private
+    monkeypatch.delenv("Y4_TABLET_PIN")
+    assert client.post(path).status_code == 503

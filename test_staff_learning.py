@@ -1,6 +1,6 @@
 """Exercise the progressive gates with real sessions and temporary staff records."""
 import db
-from staff_learning import chapter_ids
+from staff_learning import chapter_ids, question_ids
 from test_institute import login, site
 
 API = "/api/institute/learning"
@@ -10,8 +10,10 @@ PROGRESS = "/api/institute/oral/progress"
 SUBMIT = "/api/institute/oral/submit/0/A04"
 
 
-def read(client, key):
+def read(client, key, *, chapters_only=False):
     ids = chapter_ids(key)
+    if key == "faq" and not chapters_only:
+        ids.update(question_ids())
     assert len(ids) > 1
     for step in ids:
         assert client.put(PROGRESS, json=dict(step=step, done=True)).status_code == 200
@@ -29,7 +31,18 @@ def test_progressive_access(site):
     assert data["faq"] and not data["reference"] and not data["oral"] and not data["exam"]["codes"]
     assert c.put(PROGRESS, json=dict(step="reference-abcdef12", done=True)).status_code == 403
     assert c.post(API, json={"action":"handbook"}).status_code == 409
-    read(c, "faq")
+    read(c, "faq", chapters_only=True)
+    assert c.post(API, json={"action":"handbook"}).status_code == 409
+    questions = question_ids()
+    assert len(questions) == 26 and not questions.intersection(chapter_ids("faq"))
+    last = questions.pop()
+    for step in questions:
+        assert c.put(PROGRESS, json=dict(step=step, done=True)).status_code == 200
+    c = login(site, "learner")
+    assert questions.issubset(c.get(TRAINING).json["exam"]["marks"])
+    assert c.post(API, json={"action":"handbook"}).status_code == 409
+    assert c.get(CALENDAR).status_code == 403
+    assert c.put(PROGRESS, json=dict(step=last, done=True)).status_code == 200
     c = login(site, "learner")
     assert c.get(CALENDAR).status_code == 403
     assert c.post(API, json={"action":"handbook"}, headers={"X-CSRF-Token":""}).status_code == 403
