@@ -8,7 +8,7 @@ import feishu_login as sso
 
 
 def main():
-    required = ("FEISHU_APP_ID", "FEISHU_APP_SECRET", "FEISHU_LOGIN_TENANT_KEY",
+    required = (*sso.credential_keys(), "FEISHU_LOGIN_TENANT_KEY",
                 "FEISHU_LOGIN_CHAT_ID", "FEISHU_LOGIN_REDIRECT_URI", "SECRET_KEY")
     missing = [key for key in required if not os.getenv(key, "").strip()]
     if missing:
@@ -18,6 +18,7 @@ def main():
     if not cfg or os.environ["SECRET_KEY"] == "dev-key-change-in-production":
         print("请检查应用、群 ID、企业标识、HTTPS 回调 URL 和会话密钥。")
         return 1
+    print("使用独立登录配置" if sso.credential_keys() == sso.LOGIN_KEYS else "使用原共用应用配置")
     try:
         members = sso.fetch_members(cfg)
     except sso.API_ERRORS:

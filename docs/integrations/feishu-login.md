@@ -38,7 +38,11 @@
 
 先运行 `python3 scripts/check_staff_training.py`，核对章节、题库和默认试卷，检查通过后再切换流量。资料缺失会阻止对应学习步骤，未确认手册的 L1 无法进入排班。仅本机隔离预览和测试使用虚构示例资料。
 
-在网站服务的密钥管理中使用同一应用的 `FEISHU_APP_ID` 和 `FEISHU_APP_SECRET`，以及强随机 `SECRET_KEY`。不要把密钥、令牌或授权回调查询串提交到 Git 或发到聊天。正式环境设置 `Y4_ENV=production`，使用 HTTPS 和安全会话 Cookie。联调前检查反向代理、应用访问日志和监控，确保回调路径不记录查询串。仓库中的 Nginx 和 Gunicorn 配置未显式做回调脱敏，需核对实际环境，不能默认已处理。
+在服务端密钥管理中设置登录应用的 `FEISHU_LOGIN_APP_ID` 和 `FEISHU_LOGIN_APP_SECRET`。机器人、教师群、权限和回调均使用这套登录应用。原预约提醒的 `FEISHU_APP_ID`、`FEISHU_APP_SECRET`、接收人和 API 地址保持原样。登录应用独立使用中国版飞书接口和令牌缓存。
+
+兼容旧版共用应用时，两个独立凭证都留空。只填一个会关闭飞书登录，不会组合两套应用的凭证。移除独立应用配置时应一并清空全部五项 `FEISHU_LOGIN_*`，防止误启用原共用应用。已存在登录绑定的环境更换登录应用前，需要另行核对账号映射。
+
+保留原有强随机 `SECRET_KEY`。不要把密钥、令牌或授权回调查询串提交到 Git 或发到聊天。正式环境设置 `Y4_ENV=production`，使用 HTTPS 和安全会话 Cookie。联调前检查反向代理、应用访问日志和监控，确保回调路径不记录查询串。仓库中的 Nginx 和 Gunicorn 配置未显式做回调脱敏，需核对实际环境，不能默认已处理。
 
 ```dotenv
 FEISHU_LOGIN_CHAT_ID=oc_替换为指定群ID
@@ -46,7 +50,7 @@ FEISHU_LOGIN_TENANT_KEY=替换为本企业标识
 FEISHU_LOGIN_REDIRECT_URI=https://report.p4learning-ark.app/auth/feishu/callback
 ```
 
-在已加载上述变量的服务环境执行 `python3 scripts/check_feishu_login.py`。检查只读群成员，不发消息。部署新版本并重启服务，启动时自动补齐登录身份列、唯一索引和临时确认表 `feishu_enrollments`。三项登录变量留空时网站沿用原密码登录。群检查只验证读取权限，网页授权还需进行一次真实登录。
+在已加载上述变量的服务环境执行 `python3 scripts/check_feishu_login.py`。检查只读群成员，不发消息。部署新版本并重启服务，启动时自动补齐登录身份列、唯一索引和临时确认表 `feishu_enrollments`。五项登录变量留空时网站沿用原密码登录。群检查只验证读取权限，网页授权还需进行一次真实登录。
 
 ## 上线顺序
 
@@ -58,9 +62,9 @@ FEISHU_LOGIN_REDIRECT_URI=https://report.p4learning-ark.app/auth/feishu/callback
 
 ## 授权与开户边界
 
-沿用[授权码与 PKCE](https://open.feishu.cn/document/authentication-management/access-token/obtain-oauth-code)、[换取用户令牌](https://open.feishu.cn/document/authentication-management/access-token/get-user-access-token)和[获取用户信息](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/authen-v1/user_info/get)。回调校验会话中的 state 和发起时间，授权码只兑换一次。按企业和应用内的 open_id 识别登录身份，姓名、电话和邮箱均不用于合并账号。通知接收人命中已有员工时只提供绑定路径。浏览器已登录员工账号时也不会另开新账号。
+沿用[授权码与 PKCE](https://open.feishu.cn/document/authentication-management/access-token/obtain-oauth-code)、[换取用户令牌](https://open.feishu.cn/document/authentication-management/access-token/get-user-access-token)和[获取用户信息](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/authen-v1/user_info/get)。回调校验会话中的 state 和发起时间，授权码只兑换一次。按企业和应用内的 open_id 识别登录身份，姓名、电话和邮箱均不用于合并账号。仅登录与通知共用应用时，通知接收人命中已有员工会提示先绑定。独立应用的 open_id 不可跨应用对照，已有员工首次登录必须主动选择「绑定已有账号」。浏览器已登录员工账号时也不会另开新账号。
 
-首次确认独立限时 5 分钟。临时表保存随机票据的摘要、飞书 open_id、显示名和过期时间，不保存授权码、用户令牌或密码。票据与应用、企业、群、回调地址及当前会话关联。确认页只展示本人的显示名。POST 同时校验表单防伪令牌和本次票据，数据库一次性核销，再复查群资格及登录、通知绑定。返回登录方式或重新发起授权会撤销待开户票据。未提交的过期记录在下次签发时清理。已有员工若没有任何绑定且明确选择了新开户，仍可能产生重复账号，开放前应优先完成原有员工绑定。
+首次确认独立限时 5 分钟。临时表保存随机票据的摘要、飞书 open_id、显示名和过期时间，不保存授权码、用户令牌或密码。票据与应用、企业、群、回调地址及当前会话关联。确认页只展示本人的显示名。POST 同时校验表单防伪令牌和本次票据，数据库一次性核销，再复查群资格和登录绑定。共用应用时也复核通知接收人。返回登录方式或重新发起授权会撤销待开户票据。未提交的过期记录在下次签发时清理。已有员工若没有任何绑定且明确选择了新开户，仍可能产生重复账号，开放前应优先完成原有员工绑定。
 
 ## 测试环境验收
 

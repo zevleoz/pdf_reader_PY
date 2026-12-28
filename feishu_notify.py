@@ -62,12 +62,13 @@ def _timeout() -> float:
         return 5.0
 
 
-def _post(path: str, payload: Dict[str, Any], token: str = "") -> Dict[str, Any]:
+def _post(path: str, payload: Dict[str, Any], token: str = "", *,
+          base_url: Optional[str] = None) -> Dict[str, Any]:
     headers = {"Content-Type": "application/json; charset=utf-8"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
     req = urllib.request.Request(
-        f"{_api_base()}{path}",
+        f"{base_url or _api_base()}{path}",
         data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
         headers=headers,
         method="POST",

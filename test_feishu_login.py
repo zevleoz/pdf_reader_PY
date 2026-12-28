@@ -14,6 +14,8 @@ _transport_post = sso.api._post
 
 @pytest.fixture()
 def org(monkeypatch, site):
+    for key in sso.LOGIN_KEYS:
+        monkeypatch.delenv(key, raising=False)
     for key, value in {
         "APP_ID": "cli_demo", "APP_SECRET": "demo-secret",
         "LOGIN_TENANT_KEY": "tenant", "LOGIN_CHAT_ID": "oc_test",
@@ -24,7 +26,12 @@ def org(monkeypatch, site):
     monkeypatch.setattr(sso, "_cache", {})
     profile = {"open_id": "ou_teacher", "tenant_key": "tenant", "name": "林老师"}
     group = {"ou_teacher"}
-    def post(path, data):
+    def post(path, data, *, base_url):
+        assert base_url == "https://open.feishu.cn"
+        if path == "/open-apis/auth/v3/tenant_access_token/internal":
+            assert data == {"app_id":"cli_demo", "app_secret":"demo-secret"}
+            return {"code":0, "tenant_access_token":"tenant-token"}
+        assert data["client_secret"] == "demo-secret"
         assert path == "/open-apis/authen/v2/oauth/token"
         assert data["client_id"] == "cli_demo" and data["code"] == "ok"
         assert data["code_verifier"] and data["redirect_uri"] == sso.config().redirect
@@ -38,7 +45,7 @@ def org(monkeypatch, site):
             return {"items": [{"member_id": "ou_other"}], "has_more": True, "page_token": "next"}
         return {"items": [{"member_id": oid, "member_id_type": "open_id"} for oid in group], "has_more": False}
     monkeypatch.setattr(sso.api, "_post", post)
-    monkeypatch.setattr(sso.api, "tenant_access_token", lambda: "tenant-token")
+    monkeypatch.setattr(sso, "_token_cache", {})
     monkeypatch.setattr(sso, "_get", get)
     return profile, group
 
@@ -335,7 +342,7 @@ def test_password_change_during_binding(site, org):
     (20010, "scope"), (20066, "account"), (20050, "unavailable"),
 ])
 def test_oauth_error_mapping(site, org, monkeypatch, code, reason):
-    def fail(*args):
+    def fail(*args, **kwargs):
         raise sso.api.FeishuError("private detail", code=code)
     monkeypatch.setattr(sso.api, "_post", fail)
     c = site.test_client()
@@ -419,3 +426,78 @@ def test_distinct_new_teachers_same_name_return_to_own_accounts(site, org):
         with client.session_transaction() as session:
             assert session["user_id"] == uid
     assert len(db.list_users()) == 3 and not db.get_user_by_id(owner["id"])["feishu_login"]
+
+
+def test_separate_apps_login_binding_and_notification_token(site, org, monkeypatch):
+    import io
+    import json
+    import urllib.request
+    from scripts.check_feishu_login import main as check_login
+    monkeypatch.setenv("FEISHU_LOGIN_APP_ID", "cli_login")
+    monkeypatch.setenv("FEISHU_LOGIN_APP_SECRET", "login-key")
+    monkeypatch.setenv("FEISHU_API_BASE", "https://notifications.invalid")
+    monkeypatch.setenv("SECRET_KEY", "test")
+    monkeypatch.setattr(sso.api, "_token_cache", {"token":"", "expires_at":0})
+    monkeypatch.setattr(sso.api, "_post", _transport_post)
+    calls = []
+
+    def transport(request, timeout):
+        data = json.loads(request.data)
+        url = urlsplit(request.full_url)
+        if url.path == "/open-apis/auth/v3/tenant_access_token/internal":
+            if url.hostname == "notifications.invalid":
+                assert data == {"app_id":"cli_demo", "app_secret":"demo-secret"}
+                token = "notify-token"
+            else:
+                assert url.hostname == "open.feishu.cn"
+                assert data == {"app_id":"cli_login", "app_secret":"login-key"}
+                token = "tenant-token"
+            calls.append(token)
+            return io.BytesIO(json.dumps({"code":0, "tenant_access_token":token}).encode())
+        assert url.hostname == "open.feishu.cn" and url.path == "/open-apis/authen/v2/oauth/token"
+        assert data["client_id"] == "cli_login" and data["client_secret"] == "login-key"
+        return io.BytesIO(b'{"code":0,"access_token":"user-token"}')
+
+    monkeypatch.setattr(urllib.request, "urlopen", transport)
+    assert sso.api.tenant_access_token() == "notify-token"
+    assert check_login() == 0
+    assert "login-key" not in repr(sso.config())
+    assert parse_qs(urlsplit(sso.authorize(sso.config(), "state", "verifier")).query)["client_id"] == ["cli_login"]
+    client = site.test_client()
+    owner_id = db.get_user_by_username("owner")["id"]
+    db.update_user(owner_id, feishu_open_id="ou_teacher")
+    # Matching text in another app's open_id cannot imply the same employee.
+    assert complete(client) == CONFIRM
+    assert complete(client, "owner") == "/platforms"
+    assert complete(client) == "/platforms"
+    assert client.get("/api/admin/check").json["user_id"] == owner_id
+    assert db.get_user_by_id(owner_id)["feishu_open_id"] == "ou_teacher"
+    assert sso.api.tenant_access_token() == "notify-token"
+    assert calls == ["notify-token","tenant-token"]
+    assert len(db.list_users()) == 1
+
+
+@pytest.mark.parametrize("key", sso.LOGIN_KEYS)
+def test_partial_login_credentials_never_mix_with_notifications(site, org, monkeypatch, key, capsys):
+    from scripts.check_feishu_login import main
+    monkeypatch.setenv(key, "cli_partial")
+    monkeypatch.setenv("SECRET_KEY", "test")
+    assert sso.config() is None
+    assert main() == 1
+    assert next(k for k in sso.LOGIN_KEYS if k != key) in capsys.readouterr().out
+    assert "使用飞书登录" not in site.test_client().get("/login").text
+    assert sso.api.is_configured()
+
+
+def test_standalone_login_ignores_notification_configuration(site, org, monkeypatch):
+    monkeypatch.setenv("FEISHU_LOGIN_APP_ID", "cli_demo")
+    monkeypatch.setenv("FEISHU_LOGIN_APP_SECRET", "demo-secret")
+    monkeypatch.delenv("FEISHU_APP_ID")
+    monkeypatch.delenv("FEISHU_APP_SECRET")
+    assert not sso.api.is_configured()
+    client = site.test_client()
+    assert client.post(CONFIRM, data=pending(client)).location == "/app/handbook"
+    monkeypatch.setenv("FEISHU_APP_ID", "cli_another_bot")
+    monkeypatch.setenv("FEISHU_APP_SECRET", "other-secret")
+    assert complete(client) == "/app/handbook"
+    assert len(db.list_users()) == 2

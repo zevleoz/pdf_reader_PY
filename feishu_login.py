@@ -34,11 +34,36 @@ class Config:
     redirect: str
 
 
+LOGIN_BASE = "https://open.feishu.cn"
+LOGIN_KEYS = ("FEISHU_LOGIN_APP_ID", "FEISHU_LOGIN_APP_SECRET")
+_token_lock = threading.Lock()
+_token_cache = {}
+
+
+def credential_keys():
+    # Never mix credentials. Only old single-app deployments use the shared pair.
+    if any(os.getenv(key, "").strip() for key in LOGIN_KEYS):
+        return LOGIN_KEYS
+    return ("FEISHU_APP_ID", "FEISHU_APP_SECRET")
+
+
+def _credentials():
+    return tuple(os.getenv(key, "").strip() for key in credential_keys())
+
+
+def _secret(cfg):
+    app, secret = _credentials()
+    if app != cfg.app or not secret:
+        raise api.FeishuError("登录应用配置已变更")
+    return secret
+
+
 def config():
     env = lambda name: os.getenv(name, "").strip()
-    cfg = Config(env("FEISHU_APP_ID"), env("FEISHU_LOGIN_TENANT_KEY"),
+    app, secret = _credentials()
+    cfg = Config(app, env("FEISHU_LOGIN_TENANT_KEY"),
                  env("FEISHU_LOGIN_CHAT_ID"), env("FEISHU_LOGIN_REDIRECT_URI"))
-    if (not api.is_configured() or api._api_base() != "https://open.feishu.cn"
+    if (not secret or (credential_keys() != LOGIN_KEYS and api._api_base() != LOGIN_BASE)
             or not re.fullmatch(r"cli_[A-Za-z0-9_-]+", cfg.app)
             or not re.fullmatch(r"[A-Za-z0-9_-]+", cfg.tenant)
             or not re.fullmatch(r"oc_[A-Za-z0-9_-]+", cfg.chat)
@@ -56,7 +81,7 @@ def authorize(cfg, state, verifier):
 
 
 def _get(path, token):
-    request = urllib.request.Request("https://open.feishu.cn/open-apis/" + path,
+    request = urllib.request.Request(LOGIN_BASE + "/open-apis/" + path,
                                      headers={"Authorization": "Bearer " + token})
     with urllib.request.urlopen(request, timeout=api._timeout()) as response:
         result = json.load(response)
@@ -84,10 +109,10 @@ def _check_token_error(code):
 def identity(cfg, code, verifier):
     try:
         result = api._post("/open-apis/authen/v2/oauth/token", {
-            "client_id": cfg.app, "client_secret": api._app_credentials()[1],
+            "client_id": cfg.app, "client_secret": _secret(cfg),
             "code": code, "grant_type": "authorization_code", "redirect_uri": cfg.redirect,
             "code_verifier": verifier,
-        })
+        }, base_url=LOGIN_BASE)
     except api.FeishuError as exc:
         _check_token_error(exc.code)
         raise
@@ -108,8 +133,27 @@ def identity(cfg, code, verifier):
     return oid, (name.strip()[:100] if isinstance(name, str) else "") or "麦田老师"
 
 
+def _login_token(cfg):
+    # Login and notification apps can be in different tenants. Never reuse a bot token.
+    secret = _secret(cfg)
+    key = (cfg.app, hashlib.sha256(secret.encode()).digest())
+    with _token_lock:
+        now = time.monotonic()
+        if _token_cache.get("key") == key and _token_cache["until"] > now:
+            return _token_cache["token"]
+        result = api._post("/open-apis/auth/v3/tenant_access_token/internal",
+                           {"app_id": cfg.app, "app_secret": secret}, base_url=LOGIN_BASE)
+        if (not isinstance(result, dict) or result.get("code") != 0
+                or not isinstance(result.get("tenant_access_token"), str)
+                or not result["tenant_access_token"]):
+            raise api.FeishuError("无法获取登录应用的群访问凭证")
+        token = result["tenant_access_token"]
+        _token_cache.update(key=key, token=token, until=now + int(result.get("expire") or 7200) - 60)
+        return token
+
+
 def fetch_members(cfg):
-    token = api.tenant_access_token()
+    token = _login_token(cfg)
     members, seen = set(), set()
     params = {"member_id_type": "open_id", "page_size": 100}
     for _ in range(100):
@@ -237,9 +281,10 @@ def _resolve(cfg, oid, name, link, *, confirmed=False):
             if changed.rowcount != 1:
                 raise Denied("conflict")
             sess.commit()
-        elif uid is None and sess.scalar(select(db.User.id).where(
-                db.User.feishu_open_id == oid, db.User.role.in_(db.TEAM_ROLES))):
-            # Help previously notified staff link their existing accounts explicitly.
+        elif (uid is None and cfg.app == api._app_credentials()[0]
+              and sess.scalar(select(db.User.id).where(
+                  db.User.feishu_open_id == oid, db.User.role.in_(db.TEAM_ROLES)))):
+            # Notification open_ids are meaningful only within the same application.
             raise Denied("link")
     if uid is None:
         if not confirmed:

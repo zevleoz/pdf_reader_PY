@@ -46,7 +46,7 @@ def build_preview():
     import feishu_login as sso
     from app import app
 
-    os.environ.update(FEISHU_APP_ID="cli_preview", FEISHU_APP_SECRET=secrets.token_hex(),
+    os.environ.update(FEISHU_LOGIN_APP_ID="cli_preview", FEISHU_LOGIN_APP_SECRET=secrets.token_hex(),
                       FEISHU_LOGIN_TENANT_KEY="preview", FEISHU_LOGIN_CHAT_ID="oc_preview",
                       FEISHU_LOGIN_REDIRECT_URI="https://preview.invalid/auth/feishu/callback")
     provider = Flask(__name__, static_folder=None)
@@ -92,7 +92,7 @@ def build_preview():
             response.set_cookie("mt_last", oid, httponly=True, samesite="Strict")
         return response
 
-    def post(path, data, *args):
+    def post(path, data, *args, **kwargs):
         if path != "/open-apis/authen/v2/oauth/token":
             raise sso.api.FeishuError("offline")
         code, oid, verifier = session.pop("_simulation", (None, None, None))
@@ -110,7 +110,7 @@ def build_preview():
         raise sso.api.FeishuError("offline")
 
     sso.api._post = post
-    sso.api.tenant_access_token = lambda: "local"
+    sso._login_token = lambda cfg: "local"
     sso._get = get
 
     @app.after_request

@@ -42,7 +42,7 @@ def isolate(directory):
     for line in (ROOT / ".env.feishu-login.local").read_text().splitlines():
         key, _, value = line.partition("=")
         if key in {"FEISHU_APP_ID", "FEISHU_LOGIN_TENANT_KEY", "FEISHU_LOGIN_CHAT_ID"}:
-            os.environ[key] = value.strip()
+            os.environ["FEISHU_LOGIN_APP_ID" if key == "FEISHU_APP_ID" else key] = value.strip()
     import app_utils
     for attr, folder in (("DATA_DIR", "data"), ("INPUT_DIR", "input"), ("OUTPUT_DIR", "output"),
                          ("UPLOAD_DIR", "data/uploads")):
@@ -145,8 +145,8 @@ def run(signup):
     status("waiting")
     print("本机联调 · 仅向飞书验证真实身份及群资格，临时员工库在退出时销毁。")
     print("请先确认飞书后台已添加", ORIGIN + CALLBACK)
-    os.environ["FEISHU_APP_SECRET"] = getpass.getpass("粘贴 App Secret 后按回车（隐藏输入）  ").strip()
-    if not os.environ["FEISHU_APP_SECRET"]:
+    os.environ["FEISHU_LOGIN_APP_SECRET"] = getpass.getpass("粘贴 App Secret 后按回车（隐藏输入）  ").strip()
+    if not os.environ["FEISHU_LOGIN_APP_SECRET"]:
         return
     cfg = local_config()
     try:
@@ -180,5 +180,5 @@ if __name__ == "__main__":
         except (KeyboardInterrupt, EOFError, getpass.GetPassWarning):
             pass
         finally:
-            os.environ.pop("FEISHU_APP_SECRET", None)
+            os.environ.pop("FEISHU_LOGIN_APP_SECRET", None)
             status("stopped")
