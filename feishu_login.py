@@ -196,6 +196,14 @@ def member(cfg, subject, *, fresh=False):
         return subject in _cache["members"]
 
 
+def active_binding(uid, subject):
+    with Session(db.engine) as sess:
+        return sess.scalar(select(db.User.id).where(
+            db.User.id == uid, db.User.is_active == 1,
+            db.User.feishu_login_subject == subject,
+        )) is not None
+
+
 def session_allowed(subject):
     cfg = config()
     try:

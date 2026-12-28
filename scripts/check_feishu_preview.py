@@ -14,12 +14,24 @@ def exercise(browser, width, height, output):
     page = context.new_page()
     page.set_default_timeout(6000)
     errors = []
-    page.on("pageerror", lambda err: errors.append(("script", urlsplit(page.url).path)))
-    page.on("response", lambda r: errors.append((r.status, urlsplit(r.url).path)) if r.status >= 400 else None)
-    page.on("requestfailed", lambda r: errors.append(("network", urlsplit(r.url).path)))
+    def watch(tab):
+        tab.on("pageerror", lambda err: errors.append(("script", urlsplit(tab.url).path)))
+        tab.on("response", lambda r: errors.append((r.status, urlsplit(r.url).path)) if r.status >= 400 else None)
+        tab.on("requestfailed", lambda r: errors.append(("network", urlsplit(r.url).path)))
+
+    watch(page)
 
     def go(path):
         page.goto(ORIGIN + path)
+
+    def reopen(path):
+        nonlocal page
+        page.close()
+        page = context.new_page()
+        page.set_default_timeout(6000)
+        watch(page)
+        go("/login")
+        page.wait_for_url(ORIGIN + path)
 
     def click(selector):
         page.locator(selector).click()
@@ -107,6 +119,8 @@ def exercise(browser, width, height, output):
     assert page.locator(".fi-nav [aria-disabled]").count() == 2
     assert page.locator(".learn-exam").count() == 0
     stage("handbook")
+    reopen("/app/handbook")
+    page.locator(".fi-intro a").wait_for()
     read_book()
     go("/logout")
     auth("again")
@@ -129,6 +143,8 @@ def exercise(browser, width, height, output):
     assert page.locator(".mt-user small").inner_text() == "L1"
     page.locator(".fi-home select").select_option("journey")
     page.get_by_text("已保存", exact=True).wait_for()
+    reopen("/app/journey")
+    page.locator(".learn-journey").wait_for()
     go("/logout")
     auth("again")
     page.wait_for_url(ORIGIN + "/app/journey")
@@ -148,6 +164,7 @@ def exercise(browser, width, height, output):
         if choice == "second":
             assert "冲突" in page.inner_text("#err")
     arrived("/platforms")
+    reopen("/platforms")
     click("a[href='/app/institute']")
     arrived("/app/institute")
     go("/logout")
@@ -155,6 +172,8 @@ def exercise(browser, width, height, output):
     arrived("/platforms")
     go("/logout")
     auth("second")
+    arrived("/app/calendar")
+    reopen("/app/calendar")
     arrived("/app/calendar")
     go("/logout")
     go("/login?next=/app/institute")

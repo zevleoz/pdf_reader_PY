@@ -132,6 +132,8 @@ def test_member_and_admin_roles(site, org):
     for level,dest,role in [("L2","/app/calendar","L2"),("L3","/platforms","admin"),("L1","/app/handbook","L1")]:
         r=admin.put(path,json={"role":level})
         assert r.status_code==200, r.json
+        assert c.get("/login").location == dest
+        c.get("/logout")
         assert complete(c)==dest
         assert c.get("/api/app/boot").json["user"]["role"]==role
         assert (c.get("/api/users").status_code==200)==(role=="admin")
@@ -150,6 +152,7 @@ def test_link_existing_admin_needs_password(site,org):
     assert complete(c,"owner")=="/platforms"
     assert c.get("/api/admin/check").json["user_id"]==owner["id"]
     db.update_user(owner["id"],feishu_open_id="ou_new")
+    c.get("/logout")
     assert complete(c)=="/platforms"
     assert db.verify_user("owner","test")
     org[0]["open_id"]="ou_other"
@@ -469,6 +472,7 @@ def test_separate_apps_login_binding_and_notification_token(site, org, monkeypat
     # Matching text in another app's open_id cannot imply the same employee.
     assert complete(client) == CONFIRM
     assert complete(client, "owner") == "/platforms"
+    client.get("/logout")
     assert complete(client) == "/platforms"
     assert client.get("/api/admin/check").json["user_id"] == owner_id
     assert db.get_user_by_id(owner_id)["feishu_open_id"] == "ou_teacher"
@@ -499,5 +503,75 @@ def test_standalone_login_ignores_notification_configuration(site, org, monkeypa
     assert client.post(CONFIRM, data=pending(client)).location == "/app/handbook"
     monkeypatch.setenv("FEISHU_APP_ID", "cli_another_bot")
     monkeypatch.setenv("FEISHU_APP_SECRET", "other-secret")
+    client.get("/logout")
     assert complete(client) == "/app/handbook"
     assert len(db.list_users()) == 2
+
+
+def test_returning_teacher_resumes_after_group_cache_expiry(site, org, monkeypatch):
+    from staff_learning import LearningAccess
+    client = site.test_client()
+    assert client.post(CONFIRM, data=pending(client)).location == "/app/handbook"
+    with client.session_transaction() as data:
+        uid = data["user_id"]
+        assert data.permanent and "_feishu_flow" not in data
+    assert site.permanent_session_lifetime.days == 7
+    cookie = client.get_cookie("session")
+    assert cookie.expires and cookie.http_only
+    reopened = site.test_client()
+    reopened.set_cookie("session", cookie.value)
+    sso._cache["until"] = 0
+    def no_new_oauth(*args):
+        pytest.fail("Unexpected new Feishu authorization")
+
+    monkeypatch.setattr(sso, "authorize", no_new_oauth)
+    for url in ("/login", "/login?next=https://example.invalid", "/auth/feishu"):
+        result = reopened.get(url)
+        assert result.status_code == 303 and result.location == "/app/handbook"
+        assert result.cache_control.no_store
+    with db.Session(db.engine) as sess:
+        sess.add(LearningAccess(uid=uid, enrolled=datetime.utcnow(), home="journey"))
+        sess.commit()
+    assert reopened.get("/login").location == "/app/journey"
+    with reopened.session_transaction() as data:
+        assert data["user_id"] == uid and "_feishu_flow" not in data
+
+
+@pytest.mark.parametrize("case", ["logout", "expired", "left_group", "offline", "inactive", "unlinked"])
+def test_returning_staff_requires_valid_feishu_session(site, org, monkeypatch, case):
+    from datetime import timedelta
+    client = site.test_client()
+    assert complete(client, "owner") == "/platforms"
+    assert client.get("/login").location == "/platforms"
+    if case == "logout":
+        assert client.post("/api/admin/logout").status_code == 200
+    elif case == "expired":
+        monkeypatch.setitem(site.config, "PERMANENT_SESSION_LIFETIME", timedelta(seconds=-1))
+    elif case in ("left_group", "offline"):
+        sso._cache.clear()
+        if case == "left_group":
+            org[1].clear()
+        else:
+            monkeypatch.setattr(sso, "fetch_members", lambda cfg: (_ for _ in ()).throw(TimeoutError()))
+    else:
+        with db.Session(db.engine) as sess:
+            owner = sess.get(db.User, db.get_user_by_username("owner")["id"])
+            if case == "inactive":
+                owner.is_active = 0
+            else:
+                owner.feishu_login_subject = None
+            sess.commit()
+    result = client.get("/login")
+    assert result.status_code == 200 and "使用飞书登录" in result.text
+    assert client.get("/api/app/boot").status_code == 401
+
+
+def test_resume_keeps_explicit_password_link_and_error_pages(site, org):
+    client = site.test_client()
+    assert complete(client, "owner") == "/platforms"
+    for url, text in (("/login?mode=link", "验证并前往飞书"),
+                      ("/login?mode=password", "账号密码登录"),
+                      ("/login?feishu=cancelled", "授权已取消")):
+        result = client.get(url)
+        assert result.status_code == 200 and text in result.text
+    assert login(site, "owner").get("/login").status_code == 200

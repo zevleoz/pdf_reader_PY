@@ -30,6 +30,10 @@ def login_page():
     _cancel_enrollment(cfg)
     reason = request.args.get("feishu")
     mode = request.args.get("mode")
+    if not reason and mode not in ("link", "password"):
+        resumed = _resume_feishu()
+        if resumed is not None:
+            return resumed
     if reason in ("link", "credentials"):
         mode = "link"
     return _private(make_response(render_template(
@@ -89,6 +93,11 @@ def feishu_start():
     if not cfg:
         return _failed("unavailable")
     _cancel_enrollment(cfg)
+    if request.method == "GET":
+        # Also handle a login button left open in an older tab.
+        resumed = _resume_feishu()
+        if resumed is not None:
+            return resumed
     session.pop("_feishu_flow", None)
     flow = {"state": secrets.token_urlsafe(32), "verifier": secrets.token_urlsafe(48), "ts": time.time()}
     if request.method == "POST":
@@ -158,8 +167,29 @@ def _finish_feishu(user, subject):
     app_utils.invalidate_session_user(user["id"])
     start_staff_session(user)
     session["_feishu_login"] = subject
+    return _feishu_destination()
+
+
+def _resume_feishu():
+    # The before_request guard has already rechecked group eligibility.
+    # Reuse only a signed staff session still bound to the same active account.
+    subject = session.get("_feishu_login")
+    if not subject:
+        return None
+    uid = session.get("user_id")
+    if not uid or not sso.active_binding(uid, subject):
+        session.clear()
+        return None
+    app_utils.invalidate_session_user(uid)
+    if not app_utils.is_authenticated() or session.get("role") not in _db.TEAM_ROLES:
+        session.clear()
+        return None
+    return _feishu_destination()
+
+
+def _feishu_destination():
     from staff_learning import landing
-    return _private(redirect(landing() if user["role"] in ("L1", "L2") else "/platforms", code=303))
+    return _private(redirect(landing() if session["role"] in ("L1", "L2") else "/platforms", code=303))
 
 
 def _platform_cards() -> list:

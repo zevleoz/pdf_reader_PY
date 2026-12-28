@@ -60,6 +60,12 @@ FEISHU_LOGIN_REDIRECT_URI=https://report.p4learning-ark.app/auth/feishu/callback
 4. 群外、跨企业、停用、授权失败或无法读取群时不允许飞书登录。每次飞书登录重新检查群成员。已登录的飞书会话按服务进程最多缓存 5 分钟群资格，下一次请求时复核。退群不删除历史账号、原密码或已发布排班。离职时请在网站停用账号并处理待交接的预约。停用会在账号缓存刷新后生效，最长约 60 秒。
 5. 回退时清空登录变量并重启。已绑定密码的账号保留密码登录，纯飞书账号需等恢复配置后再登录。应用、企业或群的变更应先核对已有身份映射。
 
+## 关闭页面后再打开
+
+飞书登录成功后，同一浏览器保留有效会话时，重新打开 `/login` 或点击旧页面的「使用飞书登录」会回到工作区，无需重新发起授权。未确认手册的 L1 进入手册，已确认的 L1 进入自选首页，L2 进入排班，L3 进入平台选择。仍检查群资格、账号状态和绑定关系。会话沿用原来的 7 天配置，群资格缓存独立计算。
+
+在共享设备上切换用户前，请先在麦田退出登录。主动退出、会话过期、清除 Cookie 或换到独立浏览器后需要重新登录。飞书内置浏览器与系统浏览器可能使用不同的 Cookie。需要切换登录方式时仍可打开 `/login?mode=password` 或 `/login?mode=link`。
+
 ## 授权与开户边界
 
 沿用[授权码与 PKCE](https://open.feishu.cn/document/authentication-management/access-token/obtain-oauth-code)、[换取用户令牌](https://open.feishu.cn/document/authentication-management/access-token/get-user-access-token)和[获取用户信息](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/authen-v1/user_info/get)。回调校验会话中的 state 和发起时间，授权码只兑换一次。按企业和应用内的 open_id 识别登录身份，姓名、电话和邮箱均不用于合并账号。仅登录与通知共用应用时，通知接收人命中已有员工会提示先绑定。独立应用的 open_id 不可跨应用对照，已有员工首次登录必须主动选择「绑定已有账号」。浏览器已登录员工账号时也不会另开新账号。
