@@ -1,59 +1,77 @@
-const sky=document.querySelector('#sky')
-let seed=25
-const rand=()=> (seed=seed*16807%2147483647)/2147483647
-function pine(x,y,h,c='#103e3a',snow='#adc6bb'){
- let s='<path fill="'+c+'" d="M-3 0h6v-50h-6z"/>'
- for(let i=0;i<7;i++){
-  let w=7+i*2.5,t=-100+i*10
-  for(let sign of [1,-1]){
-   let b= t+22+rand()*4
-   s+='<g transform="scale('+sign+' 1)"><path fill="'+c+'" d="M-1 '+t+' Q'+w*.55+' '+(b-6)+' '+w+' '+b+'l-6 -1 2 3 -9 -4 1 3 L-1 '+b+'Z"/><path fill="'+snow+'" d="M0 '+t+'Q'+w*.55+' '+(b-6)+' '+w+' '+b+'l-6 -1 1 2 -8 -5 1 3 L0 '+(b-10)+'Z"/></g>'
+// The skyline and reflections share a horizon so they stay aligned on rotation.
+const sky = document.querySelector('#sky')
+let seed = 27
+const random = () => (seed = seed * 16807 % 2147483647) / 2147483647
+function firework(x, y, radius, color, delay) {
+  let rays = ''
+  const n = 55
+  for (let i=0; i<n; i++) {
+    const theta = 2*Math.PI*(i+random()*.45)/n
+    const len = radius * (.67 + random()*.33) * (i%3 ? 1 : .62)
+    const dx = Math.cos(theta)*len, dy = Math.sin(theta)*len
+    const bend = .18*len
+    const arc = t => [dx*t,dy*t+bend*t*t].join(' ')
+    rays += '<path d="M'+arc(.15)+' Q'+dx*.575+' '+(dy*.575+bend*.15)+' '+arc(1)+'" stroke-width="'+(.45+random()*.7)+'" stroke-dasharray="'+(1+random()*4)+' '+(1+random()*3)+'" opacity="'+(.4+random()*.55)+'"/>'
+    rays += '<circle cx="'+dx+'" cy="'+(dy+bend)+'" r="'+(.5+random()*1.1)+'" stroke="none" fill="'+color+'"/>'
   }
- }
- return '<g transform="translate('+x+' '+y+') scale('+h/100+')">'+s+'</g>'
+  return '<g transform="translate('+x+' '+y+')"><g class="burst" style="animation-delay:'+delay+'s" fill="none" stroke="'+color+'" stroke-linecap="round">'+rays+'</g></g>'
 }
-function hall(x,y,k,clock){
- let s='<path fill="#244643" d="M0 0v-93h244V0z"/><path fill="#153334" d="M-6 -93l23 -34h210l23 34Z"/><path fill="#e5e9d9" d="M-7 -94l23 -36h212l23 36 -39 -3 -35 4 -42 -5 -72 4 -24 -3Z"/>'
- function windowPane(x,y){
- return '<g transform="translate('+x+' '+y+')"><path fill="'+(rand()<.24?'#527470':'#ffd58a')+'" d="M0 0v-17q5 -10 10 0V0Z"/><path stroke="#4a5041" d="M5 0v-21M0 -13h10"/><path stroke="#e2e1cb" stroke-width="2" d="M-2 1h14"/></g>'
- }
- for(let i=0;i<10;i++)for(let j=0;j<2;j++)s+=windowPane(9+24*i,-16-41*j)
- if(clock)s+='<path fill="#2a4943" d="M96 0v-174h52V0Z"/><path fill="#143737" d="M91 -174l31 -70 31 70Z"/><path fill="#e5eddc" d="M91 -174l31 -70 -10 48 4 -2 -8 24ZM91 -174h62v5H91zM92 -117h60v4H92Z"/><path stroke="#edc68a" stroke-width="2" d="M122 -238v-20"/><circle cx="122" cy="-258" r="3" fill="#ffdc88"/><circle cx="122" cy="-143" r="17" fill="#ffd48c" stroke="#132e31" stroke-width="4"/><path fill="none" stroke="#334441" stroke-width="2" d="M113 -149l9 6 8 -10"/>'
- s+='<path fill="#385651" d="M77 0v-90l45 -35 45 35V0z"/><path fill="none" stroke="#f2efdb" stroke-width="6" d="M70 -87l52 -41 52 41"/><path fill="#ffcc7e" d="M111 0v-30a11 11 0 0 1 22 0V0Z"/>'
- for(let i=0;i<3;i++)s+=windowPane(96+i*21,-58)
- return '<g transform="translate('+x+' '+y+') scale('+k+')">'+s+'</g>'
+function campus(x,scale,tower){
+  let panes=''
+  for(let col=0;col<12;col++) for(let row=0;row<3;row++) {
+    const tint=random()<.28?'#44577a':random()<.55?'#ffdda2':'#cd8c64'
+    panes+='<path transform="translate('+(10+col*15)+' '+(-8-row*16)+')" fill="'+tint+'" d="M0 0v-8q3 -5 6 0v8h-2.6v-7h-.9v7Z"/>'
+  }
+  const spire=tower?`<path fill="#10203e" d="M77 -63v-62h36v62Z M74 -125l21 -49 21 49Z"/>
+  <path stroke="#ffcf8f" fill="none" d="M95 -183v10l-20 48h40M76 -91h38M81 -86v17M109 -86v17"/>
+  <circle cx="95" cy="-108" r="11" fill="#ffdb98" stroke="#885545" stroke-width="2"/>
+  <path d="M95 -117v9l-1 -6" fill="none" stroke="#17254a" stroke-width="1.5"/>`:''
+  return `<g transform="translate(${x} 0) scale(${scale})">
+  <path fill="#192c50" d="M0 0v-56h190V0Z"/><path fill="#0e1e3d" d="M-5 -56l15 -16h170l15 16Z"/>
+  <path stroke="#ca8a66" d="M-4 -56h198M10 -72h170"/>${panes}${spire}
+  <path fill="#101c38" d="M63 0v-54l32 -23 32 23V0Z"/>
+  <path fill="none" stroke="#edb778" stroke-width="1.6" d="M60 -53l35 -25 35 25H60M68 -5h54"/>
+  <path fill="#edba7e" d="M86 0v-28a9 9 0 0 1 18 0V0Z"/>
+  <path stroke="#ac8065" stroke-width="2" d="M72 -49v44M79 -49v44M111 -49v44M118 -49v44"/>
+  </g>`
 }
 function draw(){
- const w=innerWidth,h=innerHeight, k=Math.min(h/820,w/610), W=w/k
- seed=25
- let s='<defs><radialGradient id="glow"><stop stop-color="#ffcc70" stop-opacity=".58"/><stop offset="1" stop-color="#ffa63c" stop-opacity="0"/></radialGradient></defs>'
- for(let i=0;i<150;i++){
- let x=rand()*w,y=rand()*h
- s+='<circle cx="'+x+'" cy="'+y+'" r="'+(.25+rand()*1.05)+'" fill="#fff4ce" opacity="'+(.25+rand()*.65)+'"/>'
- }
- for(let i=0;i<16;i++){
- let x=(i%2?1:-1)*(.23+rand()*.25)*w+w/2,y=rand()*h*.74
- s+='<path transform="translate('+x+' '+y+') scale('+(.3+rand()*.68)+')" fill="#fbd490" d="M0 -12Q1 -1 7 0Q1 1 0 12Q-1 1 -7 0Q-1 -1 0 -12"/>'
- }
- s+='<g transform="translate(0 '+h+') scale('+k+')">'
- for(let i=0;i<W;i+=17)s+=pine(i,-72,50+rand()*98,'#39625c','#658982')
- s+=hall(-42,-71,.9,true)+hall(W-214,-76,1,false)
- if(W>950)s+=hall(169,-73,.63,false)+hall(W-372,-74,.68,true)
- for(let i=0;i<22;i++)s+=pine((i%2?W:0)+(i%2?-1:1)*rand()*Math.min(W*.47,420),-49-rand()*27,40+rand()*95)
- s+='<path fill="#c5d8d1" d="M0 -110 Q'+W*.5+' -45 '+W+' -108V0H0Z"/><path fill="#eceddf" d="M0 -92 Q'+W*.6+' -27 '+W+' -88 V0H0Z"/><path fill="#a6c0bc" d="M'+W*.5+' -75q85 15 21 29t42 46h-135q-19 -26 50 -43t22 -32"/>'
- for(let sign of [1,-1]){
- let x=sign==1?0:W
- s+=pine(x+sign*113,-27,148)+pine(x+sign*14,-17,sign==1?223:307,'#0a3432','#dce5db')+pine(x+sign*62,5,116)
- for(let j=0;j<3;j++){
- let p=W/2+sign*(60+j*53),y=-68+j*24
- s+='<g transform="translate('+p+' '+y+') scale('+(0.52+j*.31)+')"><path stroke="#153733" stroke-width="4" d="M0 0v-58"/><circle cy="-65" r="43" fill="url(#glow)"/><path fill="#ffe3a3" stroke="#26413a" stroke-width="2" d="M-5 -56l-3 -17h16l-3 17Z"/><path fill="#203836" d="M-11 -73l11 -9 11 9Z"/></g>'
- }
- }
- sky.setAttribute('viewBox','0 0 '+w+' '+h);sky.innerHTML=s+'</g>'
+  seed=2027
+  const w=innerWidth,h=innerHeight,k=Math.min(h/800,w/570),W=w/k
+  let s='<defs><linearGradient id="lake" x2="0" y2="1"><stop stop-color="#53577b"/><stop offset="1" stop-color="#081731"/></linearGradient></defs>'
+  for(let i=0;i<195;i++){
+    const x=random()*w,y=random()*h*.83
+    s+='<circle cx="'+x+'" cy="'+y+'" r="'+(.2+random())+'" fill="#ffe6bc" opacity="'+(.22+random()*.6)+'"/>'
+  }
+  for(let i=0;i<17;i++){
+    const x=w*(i%2 ? .02+random()*.145:.835+random()*.145)
+    s+='<path transform="translate('+x+' '+(random()*h*.74)+') scale('+(.28+random()*.42)+')" fill="#ffda94" d="M0 -12Q1 -1 7 0Q1 1 0 12Q-1 1 -7 0Q-1 -1 0 -12"/>'
+  }
+  const small=w/h<.9
+  const r=Math.min(w*.206,h*.19)
+  s+=firework(w*(small ? .025:.18),h*(small ? .365:.31),r,'#fbd093',-1.4)
+  s+=firework(w*(small ? .92:.84),h*.165,r*.78,'#ffe2aa',-3)
+  s+=firework(w*(small ? .94:.74),h*(small ? .735:.695),r*.61,'#ffb898',-2)
+  if(!small)s+=firework(w*.24,h*.62,r*.42,'#e7b0a1',-4)
+  s+='<g transform="translate(0 '+(h-63*k)+') scale('+k+')">'
+  let lights=''
+  for(let x=0;x<W;x+=12+random()*17){
+    const height=14+random()*46
+    s+='<rect x="'+x+'" y="-'+height+'" width="33" height="'+height+'" fill="#354364"/>'
+  }
+  for(let x=0;x<W;x+=112)s+=campus(x,.62,false)
+  s+=campus(-28,.94,true)+campus(W-154,1.03,false)
+  if(W>950)s+=campus(W-290,.86,true)+campus(146,.87,false)
+  s+='<rect width="'+W+'" height="64" fill="url(#lake)"/>'
+  for(let x=0;x<W;x+=27){
+    lights+='<circle cx="'+x+'" cy="-3" r="1.9" fill="#ffdd9a"/>'
+    for(let j=0;j<13;j++){
+      const depth=random()**2
+      lights+='<path stroke="'+(j%3?'#e9ad72':'#8b9cc5')+'" opacity="'+(.7-depth*.6)+'" d="M'+(x-4+(random()-.5)*(5+depth*21))+' '+(depth*58)+'h'+(1+random()*13)+'"/>'
+    }
+  }
+  sky.setAttribute('viewBox','0 0 '+w+' '+h)
+  sky.innerHTML=s+lights+'</g>'
 }
-draw();addEventListener('resize',draw)
-for(let i=0;i<52;i++){
- let dot=document.createElement('i')
- dot.style.cssText='left:'+rand()*100+'%;width:'+(1+rand()*3)+'px;animation-duration:'+(9+rand()*15)+'s;animation-delay:-'+rand()*24+'s'
- document.querySelector('#snow').append(dot)
-}
+draw()
+addEventListener('resize',draw)

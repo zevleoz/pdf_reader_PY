@@ -381,6 +381,8 @@ def test_early_decision_booking(app, world, monkeypatch):
     monkeypatch.setattr(tools_bp.feishu_notify, "notify_booking", lambda *args: None)
     client = app.test_client()
     letter = client.get('/christmas/y4').get_data(as_text=True)
+    assert client.get('/2027/y4').get_data(as_text=True) == letter
+    assert '2027 年伊始' in letter and '圣诞' not in letter
     assert '终于等到了这封期待已久的录取信！' in letter
     assert '有些事情明明自己很擅长，为什么做起来却格外消耗精力？' in letter
     assert '在线选择时间' in letter and '直接联系你的顾问老师' not in letter
@@ -405,4 +407,4 @@ def test_early_decision_booking(app, world, monkeypatch):
         booking = session.get(_db.Booking, response.json['booking_id'])
         assert booking.school == '示例大学' and booking.understands_basic_chinese is True
         assert booking.chinese_at_native_level is None
-        assert '早申圣诞福利' in booking.notes
+        assert '2027 早申新年礼物' in booking.notes

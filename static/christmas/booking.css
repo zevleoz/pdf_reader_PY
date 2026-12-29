@@ -6,7 +6,7 @@ h1{font-size:32px;margin:10px 0 5px}
 #offices{gap:4px}
 #offices button,#slots button{border:1px solid #d8d3bf;border-radius:5px;min-height:39px;font-size:15px}
 #offices button{padding:0 13px}
-#offices button[aria-pressed=true],#slots button[aria-pressed=true]{color:#fff;background:#225448;border-color:#225448}
+#offices button[aria-pressed=true],#slots button[aria-pressed=true]{color:#fff;background:#253f64;border-color:#253f64}
 .month{margin:13px 0 6px;font-size:18px;font-family:var(--serif)}
 .month button{font:26px Georgia;width:42px;height:42px}
 .week,#days,#slots,.pair{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));text-align:center;font-variant-numeric:tabular-nums}
@@ -16,7 +16,7 @@ h1{font-size:32px;margin:10px 0 5px}
 #days button[aria-pressed=true]{color:white}
 #days button[aria-pressed=true]:before{background:var(--red)}
 button:disabled{color:#aaa99e;cursor:default}
-@media(hover:hover){#days button[aria-pressed=false]:enabled:hover:before{background:#eddfc5}#slots button:enabled:hover,#offices button:hover{border-color:#225448}}
+@media(hover:hover){#days button[aria-pressed=false]:enabled:hover:before{background:#eddfc5}#slots button:enabled:hover,#offices button:hover{border-color:#253f64}}
 .times{border-top:1px solid #d9d1bd;margin-top:14px;padding:13px 0}
 #slots{grid-template-columns:repeat(3,1fr);gap:8px}
 #slots button:disabled{text-decoration:line-through}

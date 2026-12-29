@@ -678,6 +678,7 @@ def api_minutes_delete(minutes_id):
 
 
 @bp.get("/christmas/y4")
+@bp.get("/2027/y4")
 def christmas_letter():
     return render_template("christmas/letter.html")
 
@@ -1146,7 +1147,7 @@ def _create_booking_without_login(*, intake, early_decision=False):
     if not isinstance(school, str) or not isinstance(notes, str) or ((intake or early_decision) and len(notes) > 2000):
         return _err("学校或备注格式错误")
     if early_decision:
-        notes = f"【早申圣诞福利】录取大学：{school.strip()}\n{notes}".rstrip()
+        notes = f"【2027 早申新年礼物】录取大学：{school.strip()}\n{notes}".rstrip()
     try:
         student_id, booking_id = _db.create_booking_with_student(
         student_name=name,
